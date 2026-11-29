@@ -668,20 +668,92 @@ function textoFundo(m, f){
 
 // ---------- relatório ----------
 async function textoRelatorio(m, dados, bot){
-  const M = MOEDAS_BOT[m];
-  const [h1, h4, d1, w1, ctx, flx] = await Promise.all([pega(kraken(m, 60)), pega(kraken(m, 240)), pega(kraken(m, 1440)), pega(kraken(m, 10080)), M.hl ? pega(hlCtx()) : null, pega(fetch(URL_FLUXOS).then(r => r.json()))]);
-  const L = [`RELATÓRIO LIQMAP (bot) — ${m} — ${dataBRT(Date.now())} (Brasília)`, "Dados públicos: Kraken (preço), Hyperliquid (derivativos), CoinMetrics, alternative.me, Farside, DefiLlama.", ""];
-  if (h1) { const c = h1.map(x => x.c), p = c[c.length - 1], u = h1.slice(-24);
-    L.push("1) PREÇO", `- Spot: ${P(p)} · 1h ${pcB((p / c[c.length - 2] - 1) * 100, 2)} · 24h ${pcB((p / c[c.length - 25] - 1) * 100, 2)}` + (d1 ? ` · 7d ${pcB((p / d1[d1.length - 8].c - 1) * 100)} · 30d ${pcB((p / d1[d1.length - 31].c - 1) * 100)}` : ""),
-      `- Máx/mín 24h: ${P(Math.max(...u.map(x => x.h)))} / ${P(Math.min(...u.map(x => x.l)))}`, ""); }
-  L.push("2) TENDÊNCIA (MME 21, MMS 200, IFR 14, MACD 12/26/9)", linhaTF("1h", h1), linhaTF("4h", h4), linhaTF("Diário", d1), linhaTF("Semanal", w1));
-  if (w1 && w1.length >= 200 && h1) { const ms = smaB(w1.map(x => x.c), 200); L.push(`• Média de 200 semanas: ${P(ms)} (preço ${pcB((h1[h1.length - 1].c / ms - 1) * 100)})`); }
+  const M = MOEDAS_BOT[m], agoraS = Math.floor(Date.now() / 1000);
+  const [h1, h4, d1, w1, ctx, flx, mapa] = await Promise.all([pega(kraken(m, 60)), pega(kraken(m, 240)), pega(kraken(m, 1440)), pega(kraken(m, 10080)),
+    M.hl ? pega(hlCtx()) : null, pega(fetch(URL_FLUXOS).then(r => r.json())), MOEDAS_LIQ.includes(m) ? pega(textoMapa(m, true)) : null]);
+  // derivativos da Binance (e das outras grandes) pela Coinalyze
+  let dz = null;
+  if (CZ && MOEDAS_LIQ.includes(m)) try {
+    const mk = (await mercadosCZ())[m] || [], bn = mk.find(x => /binance/i.test(x.ex) && x.q === "USDT"), nome = x => x.ex.replace(/ ?(futures|perpetual)/i, "");
+    if (bn) {
+      const q = (c, p) => pega(cz(c, Object.assign({symbols: bn.symbol, to: agoraS}, p)));
+      const [ohl, oiB, oiA, fAt, fH, ls, lq] = await Promise.all([
+        q("/ohlcv-history", {interval: "1hour", from: agoraS - 7 * 86400}),
+        q("/open-interest-history", {interval: "1hour", from: agoraS - 7 * 86400, convert_to_usd: "false"}),
+        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 26 * 3600, to: agoraS, convert_to_usd: "true"})),
+        pega(cz("/funding-rate", {symbols: bn.symbol})),
+        q("/funding-rate-history", {interval: "1hour", from: agoraS - 3 * 86400}),
+        q("/long-short-ratio-history", {interval: "1hour", from: agoraS - 26 * 3600}),
+        pega(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"}))]);
+      dz = {nomes: [...new Set(mk.map(nome))].join(", "), ohl: ohl && ohl[0] && ohl[0].history, oiB: oiB && oiB[0] && oiB[0].history, oiA, fAt: fAt && fAt[0] && fAt[0].value,
+        fH: fH && fH[0] && fH[0].history, ls: ls && ls[0] && ls[0].history, lq};
+    }
+  } catch (e) { dz = null; }
+  const p = h1 ? h1[h1.length - 1].c : null;
+  const L = [`RELATÓRIO LIQMAP (bot) — ${m} — ${dataBRT(Date.now())} (horário de Brasília)`,
+    `Fontes: preço e tendência da Kraken (spot)${dz ? "; derivativos, fluxo e liquidações da Binance e das outras grandes corretoras (Coinalyze)" : M.hl ? "; derivativos da Hyperliquid" : ""}; mapa com dados da Gate; CoinMetrics, alternative.me, Farside, DefiLlama.`, ""];
+  // 1) preço
+  if (h1) { const c = h1.map(x => x.c), u = h1.slice(-24), fut = dz && dz.ohl && dz.ohl.length ? +dz.ohl[dz.ohl.length - 1].c : null;
+    L.push("1) PREÇO", `- Spot: ${P(p)}${fut ? ` · futuro Binance: ${P(fut)} (prêmio ${pcB((fut / p - 1) * 100, 3)})` : ""}`,
+      `- Variação: 1h ${pcB((p / c[c.length - 2] - 1) * 100, 2)} · 4h ${pcB((p / c[c.length - 5] - 1) * 100, 2)} · 24h ${pcB((p / c[c.length - 25] - 1) * 100, 2)}` + (d1 ? ` · 7d ${pcB((p / d1[d1.length - 8].c - 1) * 100)} · 30d ${pcB((p / d1[d1.length - 31].c - 1) * 100)}` : ""),
+      `- Máx/mín 24h: ${P(Math.max(...u.map(x => x.h)))} / ${P(Math.min(...u.map(x => x.l)))}` + (d1 ? ` · 30 dias: ${P(Math.max(...d1.slice(-30).map(x => x.h)))} / ${P(Math.min(...d1.slice(-30).map(x => x.l)))}` : ""), ""); }
+  // 2) tendência
+  L.push("2) TENDÊNCIA E MOMENTO (MME 21, MMS 200, IFR 14, MACD 12/26/9)", linhaTF("1h", h1), linhaTF("4h", h4), linhaTF("Diário", d1), linhaTF("Semanal", w1));
+  if (w1 && w1.length >= 200 && p) { const ms = smaB(w1.map(x => x.c), 200); L.push(`• Média de 200 semanas: ${P(ms)} (preço ${pcB((p / ms - 1) * 100)})`); }
   L.push("");
-  const x = ctx && M.hl ? ctx[M.hl] : null;
-  if (x) L.push("3) DERIVATIVOS (Hyperliquid)", `- Funding ${f2(+x.funding * 800, 4)}% por 8h · open interest ${usB(+x.openInterest * +x.markPx)} · volume 24h ${usB(+x.dayNtlVlm)} · prêmio sobre o índice ${pcB(+x.premium * 100, 3)}`, "");
-  if (M.cm) { const f = await calcFundo(m, {["w" + m]: Promise.resolve(w1), ["d" + m]: Promise.resolve(d1), flx: Promise.resolve(flx), ctx: Promise.resolve(ctx)}); if (f) { aplicarOI(f, m, bot); L.push("4) " + textoFundo(m, f).split("\n\n")[0], ""); } }
+  // 3) níveis: perfil de volume de 30 dias e POCs ainda não tocados
+  if (h1 && p) {
+    L.push("3) NÍVEIS IMPORTANTES");
+    const vp = perfilVol(h1.slice(-720));
+    if (vp) L.push(`- Perfil de volume 30 dias: POC ${P(vp.poc)} · VAH ${P(vp.vah)} · VAL ${P(vp.val)} → preço ${p >= vp.vah ? "acima da área de valor" : p <= vp.val ? "abaixo da área de valor" : "dentro da área de valor"}`);
+    const nus = [...pocsNus(h1, 86400, 30, "dia"), ...(h4 ? pocsNus(h4, 7 * 86400, 12, "semana") : [])].map(x => Object.assign(x, {d: (x.poc / p - 1) * 100})).sort((a, b) => Math.abs(a.d) - Math.abs(b.d)).slice(0, 8);
+    if (nus.length) L.push("- POCs nus (ainda não tocados, costumam atrair o preço): " + nus.map(x => `${x.tipo} ${dataBRT(x.ini * 1000, false)} em ${P(x.poc)} (${pcB(x.d)})`).join("; "));
+    const al = linhasDe(dados, m).filter(d => (d.tipo === "horizontal" || d.tipo === "raioH") && d.pts && d.pts[0]);
+    if (al.length) L.push("- Minhas linhas: " + al.sort((a, b) => b.pts[0].p - a.pts[0].p).map(d => `${P(d.pts[0].p)} (${pcB((d.pts[0].p / p - 1) * 100)})${d.alerta ? " [alerta]" : ""}${d.nota ? ' "' + d.nota + '"' : ""}`).join("; "));
+    L.push("");
+  }
+  // 4) mapa
+  if (mapa) {
+    const z = x => `${P(x.pico)} (${pcB(x.dist)}, força ${x.forca}%)`;
+    L.push("4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias)",
+      "- Acima (liquidam SHORTS se subir): " + (mapa.acima.slice().sort((a, b) => a.dist - b.dist).map(z).join("; ") || "nada relevante até +20%"),
+      "- Abaixo (liquidam LONGS se cair): " + (mapa.abaixo.map(z).join("; ") || "nada relevante até −20%"),
+      mapa.acima5 != null ? `- Até ±5%: ${Math.round(mapa.acima5)}% da liquidez acima × ${Math.round(100 - mapa.acima5)}% abaixo → ${mapa.acima5 > 57 ? "mais combustível para alta (short squeeze)" : mapa.acima5 < 43 ? "mais combustível para queda (cascata de longs)" : "equilibrado"}` : "", "");
+  }
+  // 5) fluxo de agressão (compra a mercado − venda a mercado, Binance futuros)
+  if (dz && dz.ohl && dz.ohl.length > 24) {
+    const o = dz.ohl, saldo = h => o.slice(-h).reduce((a, x) => a + (2 * +x.bv - +x.v) * +x.c, 0), comp = o.slice(-24).reduce((a, x) => a + +x.bv, 0), tot = o.slice(-24).reduce((a, x) => a + +x.v, 0);
+    L.push("5) FLUXO DE AGRESSÃO (Binance futuros)", `- Saldo comprador − vendedor: 1h ${usB(saldo(1), true)} · 4h ${usB(saldo(4), true)} · 24h ${usB(saldo(24), true)} · 7 dias ${usB(saldo(o.length), true)}`,
+      `- Compra ÷ venda a mercado 24h: ${f2(comp / Math.max(1e-9, tot - comp), 3)} (${comp >= tot - comp ? "compradores mais agressivos" : "vendedores mais agressivos"})`, "");
+  }
+  // 6) derivativos
+  L.push("6) DERIVATIVOS");
+  if (dz) {
+    if (dz.fAt != null) L.push(`- Funding Binance: atual ${f2(fundPct(+dz.fAt), 4)}% por 8h` + (dz.fH && dz.fH.length ? ` · média 3 dias ${f2(fundPct(dz.fH.reduce((a, x) => a + +x.c, 0) / dz.fH.length), 4)}%` : "") + " (neutro ≈ 0,0100%; negativo = vendidos pagando)");
+    if (dz.oiB && dz.oiB.length > 24 && h1) {
+      const o = dz.oiB, at = +o[o.length - 1].c, kp = h1.map(x => x.c), lin = [];
+      for (const [nome, h] of [["1h", 1], ["4h", 4], ["24h", 24], ["7 dias", Math.min(168, o.length - 1)]]) {
+        const vo = (at / +o[o.length - 1 - h].c - 1) * 100, vp = (kp[kp.length - 1] / kp[Math.max(0, kp.length - 1 - h)] - 1) * 100;
+        const st = vp >= 0 ? (vo >= 0 ? "longs entrando" : "shorts fechando (alta fraca)") : (vo >= 0 ? "shorts entrando" : "longs saindo/liquidados");
+        lin.push(`${nome}: preço ${pcB(vp, 2)}, OI ${pcB(vo, 2)} → ${st}`); }
+      L.push(`- Open interest Binance (${f2(at, 0)} ${m}) por período: ` + lin.join(" · "));
+    }
+    if (dz.oiA) { let t = 0, a = 0; for (const x of dz.oiA) { const h = x.history || []; if (h.length > 1) { t += +h[h.length - 1].c; a += +(h.find(y => y.t >= agoraS - 86400) || h[0]).c; } }
+      if (t) L.push(`- Open interest somado (${dz.nomes}): ${usB(t)} · 24h ${pcB((t / a - 1) * 100, 2)}`); }
+    if (dz.ls && dz.ls.length) { const u = dz.ls[dz.ls.length - 1], an = dz.ls[0];
+      L.push(`- Long/short de contas (Binance): ${f2(+u.r, 2)} (${f2(+u.l, 0)}% compradas) · há 24h ${f2(+an.r, 2)}`); }
+    if (dz.lq) { const s = h => { let l = 0, sh = 0; for (const x of dz.lq) for (const y of x.history || []) if (y.t >= agoraS - h * 3600) { l += +y.l || 0; sh += +y.s || 0; } return {l, s: sh}; };
+      const f = q => { const t = q.l + q.s; return `${usB(t)}${t ? ` (${Math.round(q.l / t * 100)}% longs)` : ""}`; };
+      L.push(`- Liquidações (${dz.nomes}): 1h ${f(s(1))} · 4h ${f(s(4))} · 24h ${f(s(24))}`); }
+  } else {
+    const x = ctx && M.hl ? ctx[M.hl] : null;
+    if (x) L.push(`- Hyperliquid: funding ${f2(+x.funding * 800, 4)}% por 8h · open interest ${usB(+x.openInterest * +x.markPx)} · volume 24h ${usB(+x.dayNtlVlm)}`);
+    else L.push("- sem dados de derivativos agora");
+  }
+  L.push("");
+  // 7) fluxo de dinheiro
   if (flx) {
-    L.push("5) FLUXO DE DINHEIRO");
+    L.push("7) FLUXO DE DINHEIRO");
     for (const [k, nome] of [["etfBtc", "BTC"], ["etfEth", "ETH"]]) { const e = (flx[k] && flx[k].dias || []).filter(d => d.total != null); if (e.length) { const u = e[e.length - 1], s5 = e.slice(-5).reduce((a, d) => a + d.total, 0);
       L.push(`- ETFs de ${nome}: último pregão (${u.data.split("-").reverse().slice(0, 2).join("/")}) ${usB(u.total * 1e6, true)} · 5 pregões ${usB(s5 * 1e6, true)}`); } }
     const sr = flx.stables ? flx.stables.serie : []; if (sr.length >= 8) L.push(`- Stablecoins: ${pcB((sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100, 2)} em 7 dias`);
@@ -689,12 +761,35 @@ async function textoRelatorio(m, dados, bot){
       L.push(`- Corretoras (7 dias, ${M.cx ? "só " + m : "todas as moedas"}): ${usB(s7, true)} ${s7 < 0 ? "(saindo: acumulação)" : "(entrando: possível venda)"}`); }
     L.push("");
   }
-  const al = linhasDe(dados, m).filter(d => (d.tipo === "horizontal" || d.tipo === "raioH") && d.pts && d.pts[0]);
-  if (al.length) L.push("6) MINHAS LINHAS", ...al.sort((a, b) => b.pts[0].p - a.pts[0].p).map(d => `- ${P(d.pts[0].p)}${d.alerta ? " [alerta]" : ""}${d.nota ? ' "' + d.nota + '"' : ""}`), "");
-  try { const evs = ((await (await fetch(URL_EVENTOS)).json()).eventos || []).filter(e => e.t > Date.now() && e.t < Date.now() + 7 * 864e5 && e.impacto === "High").slice(0, 6);
-    L.push("7) AGENDA (EUA, alto impacto, 7 dias)", ...(evs.length ? evs.map(e => `- ${dataBRT(e.t)}: ${e.titulo}`) : ["- nada de alto impacto"]), ""); } catch (e) {}
-  L.push("Mapa de liquidações, POCs e futuros por período: use o 📋 Relatório do site.", "Não é recomendação de investimento.");
-  return L.join("\n");
+  // 8) painel de fundo
+  if (M.cm) { const f = await calcFundo(m, {["w" + m]: Promise.resolve(w1), ["d" + m]: Promise.resolve(d1), flx: Promise.resolve(flx), ctx: Promise.resolve(ctx)}); if (f) { aplicarOI(f, m, bot); L.push("8) " + textoFundo(m, f).split("\n\nFontes")[0].split("\n\n(")[0], ""); } }
+  // 9) agenda
+  try { const evs = ((await (await fetch(URL_EVENTOS)).json()).eventos || []).filter(e => e.t > Date.now() && e.t < Date.now() + 10 * 864e5);
+    const al = evs.filter(e => e.impacto === "High").slice(0, 8);
+    L.push("9) AGENDA (EUA, alto impacto, 10 dias)", ...(al.length ? al.map(e => `- ${dataBRT(e.t)}: ${e.titulo}` + (e.previsao ? ` (previsão ${e.previsao}${e.anterior ? ", anterior " + e.anterior : ""})` : "")) : ["- nada de alto impacto"]), ""); } catch (e) {}
+  L.push("Estimativas e indicadores técnicos; não é recomendação de investimento.");
+  return L.filter((x, i, a) => !(x === "" && a[i - 1] === "")).join("\n");
+}
+// perfil de volume: POC (preço com mais volume) e área de valor (70%)
+function perfilVol(v){
+  if (!v || v.length < 10) return null;
+  const lo = Math.min(...v.map(x => x.l)), hi = Math.max(...v.map(x => x.h)), N = 120, w = (hi - lo) / N || 1, b = new Float64Array(N);
+  for (const k of v) { const i0 = Math.max(0, Math.floor((k.l - lo) / w)), i1 = Math.min(N - 1, Math.floor((k.h - lo) / w)), q = (k.v || 1) / (i1 - i0 + 1); for (let i = i0; i <= i1; i++) b[i] += q; }
+  let poc = 0; for (let i = 1; i < N; i++) if (b[i] > b[poc]) poc = i;
+  const tot = b.reduce((a, x) => a + x, 0); let s = b[poc], a = poc, z = poc;
+  while (s < tot * 0.7 && (a > 0 || z < N - 1)) { const ba = a > 0 ? b[a - 1] : -1, bz = z < N - 1 ? b[z + 1] : -1; if (bz >= ba) s += b[++z]; else s += b[--a]; }
+  return {poc: lo + (poc + 0.5) * w, val: lo + a * w, vah: lo + (z + 1) * w};
+}
+// POCs de cada dia (ou semana) que o preço ainda não voltou a tocar
+function pocsNus(v, seg, n, tipo){
+  const grupos = new Map();
+  const desl = seg === 7 * 86400 ? 4 * 86400 : 0;   // semanas começando na segunda-feira (o dia 0 do Unix é uma quinta)
+  for (const k of v) { const g = Math.floor((k.t / 1000 - desl) / seg) * seg + desl; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(k); }
+  const ks = [...grupos.keys()].sort((a, b) => a - b).slice(-n - 1, -1), out = [];
+  for (const g of ks) { const pf = perfilVol(grupos.get(g)); if (!pf) continue;
+    const depois = v.filter(k => k.t / 1000 >= g + seg);
+    if (depois.length && !depois.some(k => k.l <= pf.poc && k.h >= pf.poc)) out.push({tipo, ini: g, poc: pf.poc}); }
+  return out;
 }
 
 // ---------- alertas ----------
