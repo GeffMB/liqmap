@@ -1,0 +1,11 @@
+name: Sonda de fontes (temporária)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 sonda_fontes.py
