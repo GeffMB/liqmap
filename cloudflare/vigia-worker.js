@@ -51,7 +51,7 @@ export default {
       try {
         const r = await vigiar(env, new Date(), true);
         if (TG) {   // registra o webhook do bot (só muda algo se o endereço/token mudou)
-          const b = await base(env), url = u.origin + "/tg", ass = url + "|" + (await segredoTG(TG.token)).slice(0, 8) + "|v9" + (IA ? "ia" : "");
+          const b = await base(env), url = u.origin + "/tg", ass = url + "|" + (await segredoTG(TG.token)).slice(0, 8) + "|v10" + (IA ? "ia" : "");
           if (b.bot.webhook !== ass || u.searchParams.has("webhook")) { const w = await configurarWebhook(url); r.bot = w.ok ? "webhook registrado agora" : "erro no webhook: " + w.description; if (w.ok) { b.bot.webhook = ass; await salvarBot(env, b.gid, b.bot); } }
           else r.bot = "webhook ok";
           const info = await tg("getWebhookInfo", {}); if (info.ok) { r.botPendentes = info.result.pending_update_count; if (info.result.last_error_message) r.botUltimoErro = info.result.last_error_message; }
@@ -278,7 +278,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 8, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 9, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -296,7 +296,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 8, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 9, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -386,6 +386,8 @@ const AJUDA = `🤖 LiqMap — comandos (troque ETH por BTC, SOL, XRP ou QNT)
 /relatorioETH — relatório completo em texto
 /analiseETH — análise por IA com cenários
 /carteiras — posições das baleias que você rastreia
+💥 /liq — liquidações 1h/4h/24h (longs × shorts, maiores ordens) · /mapaETH — zonas de liquidação
+📰 /noticias — manchetes das últimas 24h
 
 🔔 Alertas
 /alertaETH 1700 suporte — linha de preço no gráfico (com nota)
@@ -404,7 +406,7 @@ const AJUDA = `🤖 LiqMap — comandos (troque ETH por BTC, SOL, XRP ou QNT)
 ⚙️ /silenciar e /retomar — pausa ou volta os avisos automáticos
 👥 /convidar — link para outra pessoa usar o bot · /convidados — lista e remover
 
-Automáticos: resumo às 8h, fechamento da semana (domingo 21h), Painel de fundo mudando de faixa, movimentos bruscos, funding e open interest extremos e fluxo diário dos ETFs.`;
+Automáticos: resumo às 8h, fechamento da semana (domingo 21h), Painel de fundo mudando de faixa, movimentos bruscos, liquidações em massa, notícias importantes, emissão grande de stablecoins, funding e open interest extremos e fluxo diário dos ETFs.`;
 
 // ---------- Telegram ----------
 async function segredoTG(token){
@@ -434,6 +436,8 @@ async function configurarWebhook(url){
     {command: "fundoeth", description: "Painel de fundo do ETH"}, {command: "operacoes", description: "Diário de operações"},
     {command: "carteiras", description: "Posições das baleias rastreadas"}, {command: "relatorioeth", description: "Relatório completo do ETH"},
     ...(IA ? [{command: "analiseeth", description: "Análise por IA do ETH"}] : []),
+    {command: "liq", description: "Liquidações 1h/4h/24h"}, {command: "mapaeth", description: "Mapa de liquidações do ETH"},
+    {command: "noticias", description: "Notícias das últimas 24h"},
     {command: "convidar", description: "Convidar alguém para usar o bot"}, {command: "convidados", description: "Ver ou remover convidados"},
     {command: "ajuda", description: "Todos os comandos"}]});
   return r;
@@ -769,6 +773,9 @@ async function comando(env, b, cmd, m, args){
   cmd = alias[cmd] || cmd;
   if (cmd === "ajuda") return enviar(IA ? AJUDA : AJUDA.replace(/\n\/analiseETH[^\n]*/, ""), TECLADO);
   if (cmd === "convidar") return enviar(await criarConvite(env, b));
+  if (cmd === "liq" || cmd === "liquidacoes") return enviar(await textoLiq(m && MOEDAS_LIQ.includes(m) ? m : null));
+  if (cmd === "noticias" || cmd === "news") return enviar(await textoNoticias());
+  if (cmd === "mapa") { if (!m) return enviar("Escolha a moeda do mapa:", botoesMoeda("mapa", MOEDAS_LIQ)); if (!MOEDAS_LIQ.includes(m)) return enviar("O mapa do bot existe para BTC, ETH, SOL e XRP."); return enviar(await textoMapa(m), atalhos(m)); }
   if (cmd === "convidados" || cmd === "remover") { const l = listaConvidados(b.bu); return enviar(l.txt, l.extra || {}); }
   if (cmd === "silenciar" || cmd === "retomar") { b.bu.auto = cmd === "retomar"; await salvarBotU(env, b.gid, b.bu); return enviar(cmd === "retomar" ? "🔔 Avisos automáticos ligados." : "🔕 Avisos automáticos pausados. Os alertas de linha e de indicador continuam. Use /retomar para voltar."); }
   if (cmd === "alertas") { const l = await listarAlertas(b.dados, m, b.bu); return enviar(l.txt, l.extra || {}); }
@@ -828,6 +835,7 @@ async function automaticosBot(env, b, agoraS){
         }
         const x = await ctx; if (x) L.push("", `Funding (8h): BTC ${f2(+x.BTC.funding * 800, 4)}% · ETH ${f2(+x.ETH.funding * 800, 4)}%`);
         const fg = await fng; if (fg && fg.data) L.push(`Medo e Ganância: ${fg.data[0].value}/100 (${fg.data[0].value_classification})`);
+        try { const st = await stablesAgora(); L.push(`Stablecoins 24h: USDT ${usB(st.USDT.d1, true)} · USDC ${usB(st.USDC.d1, true)}`); } catch (e) {}
         try { const evs = ((await (await fetch(URL_EVENTOS)).json()).eventos || []).filter(e => { const q = partesBRT(e.t / 1000); return q.year + "-" + q.month + "-" + q.day === hoje && e.impacto === "High"; });
           L.push("", evs.length ? "📅 Hoje (EUA): " + evs.map(e => horaBRT(e.t / 1000) + " " + e.titulo).join(" · ") : "📅 Sem evento de alto impacto nos EUA hoje."); } catch (e) {}
         const D = [];   // linhas só para o dono
@@ -878,6 +886,10 @@ async function automaticosBot(env, b, agoraS){
         if (ub && bot.etfDia !== ub.data) { bot.etfDia = ub.data; mudou = true; }
       } catch (e) { console.log("etf", e.message); }
     }
+    // 5) liquidações em massa (a cada 5 min), notícias importantes (a cada 5 min) e stablecoins (1 vez por hora)
+    if (!pesado && min % 5 === 3) { try { const t = await verificarCascata(bot, agoraS); mudou = true; if (t) { await paraTodos(t); feitos.push("cascata"); } } catch (e) { console.log("cascata", e.message); } }
+    if (!pesado && min % 5 === 0) { try { for (const t of await verificarNoticias(bot, agoraS)) { await paraTodos(t, {disable_web_page_preview: false}); feitos.push("noticia"); } mudou = true; } catch (e) { console.log("noticias", e.message); } }
+    if (min % 60 === 43) { try { for (const t of await verificarStables(bot)) { await paraTodos(t); feitos.push("stable"); } mudou = true; } catch (e) { console.log("stables", e.message); } }
     // 4) movimento brusco: ≥ 2% em 15 minutos (BTC; ETH 2,5%; SOL/XRP 3,5%)
     if (!pesado) try {
       bot.brusco = bot.brusco || {};
@@ -914,7 +926,7 @@ async function salvarBotU(env, gid, bu){ await gh(env, "/gists/" + gid, {method:
 const atalhos = m => ({reply_markup: {inline_keyboard: [
   [{text: "📈 Gráfico " + m, callback_data: "grafico:" + m}, {text: "💰 Preço", callback_data: "preco:" + m}, {text: "🎯 Fundo", callback_data: "fundo:" + (MOEDAS_BOT[m].cm ? m : "BTC")}],
   [{text: "📋 Relatório", callback_data: "relatorio:" + m}].concat(IA ? [{text: "🧠 Análise IA", callback_data: "analise:" + m}] : [])]}});
-const TECLADO = {reply_markup: {keyboard: [["/precoBTC", "/precoETH"], ["/graficoBTC", "/graficoETH"], ["/fundoBTC", "/alertas"], ["/operacoes", "/carteiras"]], resize_keyboard: true, is_persistent: true}};
+const TECLADO = {reply_markup: {keyboard: [["/precoBTC", "/precoETH"], ["/graficoBTC", "/graficoETH"], ["/liq", "/mapaETH", "/noticias"], ["/fundoBTC", "/alertas"], ["/operacoes", "/carteiras"]], resize_keyboard: true, is_persistent: true}};
 function smaSerie(c, n){ const out = []; let s = 0; c.forEach((x, i) => { s += x; if (i >= n) s -= c[i - n]; out.push(i >= n - 1 ? s / n : null); }); return out; }
 
 // ---------- 1 e 2) alertas de indicador e de fechamento ----------
@@ -1179,11 +1191,13 @@ const AJUDA_CONVIDADO = `🤖 LiqMap — bem-vindo! (troque BTC por ETH, SOL, XR
 📈 /graficoBTC 4h — gráfico em imagem (1h, 4h, diário, semanal)
 🎯 /fundoBTC — Painel de fundo (BTC ou ETH): 10 sinais de fundo de ciclo
 📋 /relatorioBTC — relatório completo em texto
+💥 /liq — liquidações 1h/4h/24h · /mapaBTC — zonas de liquidação
+📰 /noticias — manchetes das últimas 24h
 
 🔔 /alertaBTC 60000 — aviso quando o preço chegar lá (ou /alertaBTC -5%)
 /alertas — seus alertas, com botão para apagar
 
-Avisos automáticos: resumo às 8h, fechamento da semana (domingo 21h), Painel de fundo mudando de faixa, movimentos bruscos, funding e open interest extremos e fluxo dos ETFs.
+Avisos automáticos: resumo às 8h, fechamento da semana (domingo 21h), Painel de fundo mudando de faixa, movimentos bruscos, liquidações em massa, notícias importantes, stablecoins, funding e open interest extremos e fluxo dos ETFs.
 /silenciar e /retomar — pausa ou volta os avisos automáticos
 /sair — deixar de usar o bot
 
@@ -1192,8 +1206,10 @@ const CMDS_CONVIDADO = [
   {command: "precobtc", description: "Preço e tendência do BTC"}, {command: "precoeth", description: "Preço e tendência do ETH"},
   {command: "graficobtc", description: "Gráfico do BTC (imagem)"}, {command: "graficoeth", description: "Gráfico do ETH (imagem)"},
   {command: "fundobtc", description: "Painel de fundo do BTC"}, {command: "relatoriobtc", description: "Relatório completo do BTC"},
+  {command: "liq", description: "Liquidações 1h/4h/24h"}, {command: "mapabtc", description: "Mapa de liquidações do BTC"},
+  {command: "noticias", description: "Notícias das últimas 24h"},
   {command: "alertas", description: "Meus alertas de preço"}, {command: "ajuda", description: "Todos os comandos"}];
-const TECLADO_CONVIDADO = {reply_markup: {keyboard: [["/precoBTC", "/precoETH"], ["/graficoBTC", "/graficoETH"], ["/fundoBTC", "/alertas"]], resize_keyboard: true, is_persistent: true}};
+const TECLADO_CONVIDADO = {reply_markup: {keyboard: [["/precoBTC", "/precoETH"], ["/graficoBTC", "/graficoETH"], ["/liq", "/mapaBTC", "/noticias"], ["/fundoBTC", "/alertas"]], resize_keyboard: true, is_persistent: true}};
 // os alertas do convidado no formato de desenhos, para preço/gráfico/relatório mostrarem os dele (e não os seus)
 function dadosConvidado(c){
   const d = {};
@@ -1262,6 +1278,9 @@ async function atenderConvidado(env, b, c, upd){
   cmd = {help: "ajuda", start: "ajuda", chart: "grafico"}[cmd] || cmd;
   const dados = dadosConvidado(c);
   if (cmd === "ajuda") return diga(AJUDA_CONVIDADO, TECLADO_CONVIDADO);
+  if (cmd === "liq" || cmd === "liquidacoes") return diga(await textoLiq(m && MOEDAS_LIQ.includes(m) ? m : null));
+  if (cmd === "noticias" || cmd === "news") return diga(await textoNoticias());
+  if (cmd === "mapa") { if (!m) return diga("Escolha a moeda do mapa:", botoesMoeda("mapa", MOEDAS_LIQ)); if (!MOEDAS_LIQ.includes(m)) return diga("O mapa do bot existe para BTC, ETH, SOL e XRP."); return diga(await textoMapa(m)); }
   if (cmd === "silenciar" || cmd === "retomar") { c.auto = cmd === "retomar"; await salvar(); return diga(cmd === "retomar" ? "🔔 Avisos automáticos ligados." : "🔕 Avisos automáticos pausados (seus alertas de preço continuam). /retomar para voltar."); }
   if (cmd === "sair") { if (args.toLowerCase() !== "sim") return diga("Para deixar de usar o bot (seus alertas serão apagados), envie: /sair sim");
     b.bu.convidados = b.bu.convidados.filter(x => x !== c); await salvar(); await enviar(`👥 ${c.nome || "Um convidado"} saiu do bot.`); return diga("Até mais! Se quiser voltar, peça um novo convite."); }
@@ -1312,4 +1331,172 @@ async function verificarConvidados(env, b){
   }
   if (mudou) await salvarBotU(env, b.gid, b.bu);
   return feitos;
+}
+
+// =====================================================================================
+// BOT — parte 3: liquidações (alerta de cascata e /liq), mapa de liquidações aproximado (/mapa),
+// notícias importantes (e /noticias) e emissão de stablecoins.
+// Liquidações: Gate (totais por 5 min, em US$) + OKX (ordens individuais). A Binance bloqueia o Cloudflare,
+// então os valores são uma AMOSTRA do mercado (o CoinGlass soma todas as corretoras e mostra mais).
+// =====================================================================================
+const MOEDAS_LIQ = ["BTC", "ETH", "SOL", "XRP"];
+const OKX_CTVAL = {BTC: 0.01, ETH: 0.1, SOL: 1, XRP: 100};
+async function gateStats(m, intervalo, n){
+  const j = await (await fetch(`https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=${m}_USDT&interval=${intervalo}&limit=${n}`)).json();
+  if (!Array.isArray(j)) throw new Error("Gate " + (j.message || j.label || "erro"));
+  return j;
+}
+async function okxLiq(m){
+  const j = await (await fetch(`https://www.okx.com/api/v5/public/liquidation-orders?instType=SWAP&uly=${m}-USDT&state=filled&limit=100`)).json();
+  if (j.code !== "0" || !j.data || !j.data[0]) return [];
+  return j.data[0].details.map(d => ({t: +d.ts, lado: d.posSide, usd: +d.sz * OKX_CTVAL[m] * +d.bkPx, px: +d.bkPx}));
+}
+function somaLiq(st, desdeS){
+  let l = 0, s = 0; for (const x of st) if (x.time >= desdeS) { l += +x.long_liq_usd || 0; s += +x.short_liq_usd || 0; } return {l, s};
+}
+async function textoLiq(alvo){
+  const agoraS = Date.now() / 1000, moedas = alvo ? [alvo] : MOEDAS_LIQ;
+  const L = [`💥 Liquidações — ${alvo || "BTC, ETH, SOL e XRP"} (Gate + OKX)`], tot = {1: {l: 0, s: 0}, 4: {l: 0, s: 0}, 24: {l: 0, s: 0}};
+  let maiores = [];
+  for (const m of moedas) {
+    const [st, ok] = await Promise.all([pega(gateStats(m, "5m", 288)), pega(okxLiq(m))]);
+    if (!st) { L.push("", `${m}: sem dados agora`); continue; }
+    const o = ok || [], j = {};
+    for (const h of [1, 4, 24]) { const g = somaLiq(st, agoraS - h * 3600), ol = o.filter(x => x.t / 1000 >= agoraS - h * 3600);
+      j[h] = {l: g.l + ol.filter(x => x.lado === "long").reduce((a, x) => a + x.usd, 0), s: g.s + ol.filter(x => x.lado === "short").reduce((a, x) => a + x.usd, 0)};
+      tot[h].l += j[h].l; tot[h].s += j[h].s; }
+    const fmt = x => { const t = x.l + x.s; return `${usB(t)}${t ? ` (${Math.round(x.l / t * 100)}% longs)` : ""}`; };
+    L.push("", `${m}: 1h ${fmt(j[1])} · 4h ${fmt(j[4])} · 24h ${fmt(j[24])}`);
+    maiores = maiores.concat(o.filter(x => x.t > Date.now() - 864e5).map(x => Object.assign({m}, x)));
+  }
+  if (!alvo) { const t = tot[24].l + tot[24].s;
+    L.push("", `Total 24h: ${usB(t)} · longs ${usB(tot[24].l)} · shorts ${usB(tot[24].s)}`, `Última hora: ${usB(tot[1].l + tot[1].s)} (${tot[1].l >= tot[1].s ? "mais longs" : "mais shorts"} liquidados)`); }
+  maiores.sort((a, b) => b.usd - a.usd);
+  if (maiores.length) L.push("", "Maiores ordens liquidadas (OKX, 24h):", ...maiores.slice(0, 5).map(x => `• ${dataBRT(x.t)} ${x.m} ${x.lado === "long" ? "🔴 long" : "🟢 short"} ${usB(x.usd)} a ${P(x.px)}`));
+  L.push("", "Amostra de 2 corretoras (a Binance bloqueia o servidor do bot): o total do mercado é várias vezes maior, mas a proporção longs × shorts e os picos aparecem iguais.");
+  return L.join("\n");
+}
+// cascata: liquidações da última hora bem acima da média dos últimos 7 dias (confere a cada 5 min)
+async function verificarCascata(bot, agoraS){
+  bot.liqBase = bot.liqBase || {};
+  const hoje = new Date(agoraS * 1000).toISOString().slice(0, 10);
+  if (bot.liqBase.dia !== hoje) {   // média por hora dos últimos 7 dias, atualizada 1 vez por dia
+    let soma = 0; for (const m of MOEDAS_LIQ) { const st = await pega(gateStats(m, "1h", 168)); if (st) soma += st.reduce((a, x) => a + (+x.long_liq_usd || 0) + (+x.short_liq_usd || 0), 0) / st.length; }
+    if (soma > 0) bot.liqBase = {dia: hoje, media: soma};
+  }
+  let l = 0, s = 0; const por = {};
+  for (const m of MOEDAS_LIQ) { const st = await pega(gateStats(m, "5m", 12)); if (!st) continue; const x = somaLiq(st, agoraS - 3600); l += x.l; s += x.s; por[m] = x.l + x.s; }
+  const t = l + s, base = bot.liqBase.media || 0;
+  if (!base || t < Math.max(4 * base, 1.5e6)) return null;
+  const ult = bot.liqAviso || {t: 0, v: 0};
+  if (agoraS - ult.t < 2 * 3600 && t < 2 * ult.v) return null;   // no máximo 1 aviso a cada 2 h, a não ser que dobre
+  bot.liqAviso = {t: agoraS, v: t};
+  const ok = (await Promise.all(["BTC", "ETH"].map(m => pega(okxLiq(m).then(o => o.map(x => Object.assign({m}, x))))))).flat().filter(x => x && x.t > Date.now() - 36e5).sort((a, b) => b.usd - a.usd);
+  return `💥 Liquidações em massa: ${usB(t)} na última hora na amostra Gate (${f2(t / base, 1)}× a média por hora dos últimos 7 dias).\n` +
+    `${Math.round(l / t * 100)}% longs · ${Math.round(s / t * 100)}% shorts — ${l > s ? "comprados alavancados sendo liquidados (queda forçada)" : "vendidos alavancados sendo liquidados (short squeeze)"}.\n` +
+    Object.entries(por).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${m} ${usB(v)}`).join(" · ") +
+    (ok.length ? `\nMaior ordem (OKX): ${ok[0].m} ${ok[0].lado} ${usB(ok[0].usd)} a ${P(ok[0].px)}` : "") + `\n/liq para detalhes · /mapaBTC para as próximas zonas`;
+}
+
+// ---------- mapa de liquidações aproximado: mesmo modelo do site, com velas e open interest da Gate (1h, 30 dias) ----------
+async function textoMapa(m){
+  const [ks, st] = await Promise.all([
+    fetch(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${m}_USDT&interval=1h&limit=720`).then(r => r.json()),
+    gateStats(m, "1h", 720)]);
+  if (!Array.isArray(ks) || ks.length < 100) throw new Error("sem velas da Gate para " + m);
+  const kl = ks.map(k => ({t: k.t * 1000, h: +k.h, l: +k.l, c: +k.c})), oi = new Map(st.map(x => [x.time * 1000, +x.open_interest_usd]));
+  const LEV = [3, 5, 10, 25, 50, 100], PES = [5, 10, 25, 30, 20, 10], MMR_ = 0.005, F = 300, somaP = 100;
+  let lo = Infinity, hi = -Infinity; for (const k of kl) { lo = Math.min(lo, k.l); hi = Math.max(hi, k.h); }
+  const pmin = lo * 0.85, w = (hi * 1.15 - pmin) / F, idx = p => Math.floor((p - pmin) / w);
+  const longs = new Float64Array(F), shorts = new Float64Array(F), hist = [];
+  for (const k of kl) {
+    for (let b = Math.max(idx(k.l), 0); b < F; b++) longs[b] = 0;          // preço passou: essas liquidações já aconteceram
+    for (let b = 0; b <= Math.min(idx(k.h), F - 1); b++) shorts[b] = 0;
+    const o0 = oi.get(k.t), o1 = oi.get(k.t + 36e5);
+    if (o0 == null || o1 == null) continue;
+    const d = o1 - o0, ult = hist.slice(-50), ref = ult.length ? ult.reduce((a, b) => a + b, 0) / ult.length : 0;
+    hist.push(Math.max(d, 0));
+    if (d > 0 && d >= ref) { const ent = (k.h + k.l + k.c) / 3;
+      LEV.forEach((Lv, i) => { const s = d * PES[i] / somaP, bl = idx(ent * (1 - 1 / Lv + MMR_)), bs = idx(ent * (1 + 1 / Lv - MMR_));
+        if (bl >= 0 && bl < F) longs[bl] += s; if (bs >= 0 && bs < F) shorts[bs] += s; }); }
+  }
+  const p = kl[kl.length - 1].c, centro = b => pmin + (b + 0.5) * w, mx = Math.max(...longs, ...shorts) || 1;
+  // junta faixas vizinhas em zonas e pega as 4 mais fortes de cada lado, até 20% de distância
+  const zonas = arr => { const z = [];
+    for (let b = 0; b < F; b++) { if (arr[b] <= 0 || Math.abs(centro(b) / p - 1) > 0.2) continue;
+      const u = z[z.length - 1]; if (u && b - u.fim <= 2) { u.fim = b; u.v += arr[b]; u.pico = arr[b] > arr[u.bp] ? b : u.bp; u.bp = u.pico; } else z.push({ini: b, fim: b, v: arr[b], bp: b, pico: b}); }
+    return z.sort((a, b) => b.v - a.v).slice(0, 4).sort((a, b) => Math.abs(centro(a.pico) - p) - Math.abs(centro(b.pico) - p)); };
+  const s5_ = null;
+  let mz = 1; const lin = (z, ic) => `${ic} ${P(centro(z.ini))}–${P(centro(z.fim + 1))} (${pcB((centro(z.pico) / p - 1) * 100)}) ${"█".repeat(Math.max(1, Math.round(z.v / mz * 10)))} ${Math.round(z.v / mz * 100)}%`;
+  const perto = (arr, pc) => { let s = 0; for (let b = 0; b < F; b++) if (Math.abs(centro(b) / p - 1) * 100 <= pc) s += arr[b]; return s; };
+  const s5 = perto(shorts, 5), l5 = perto(longs, 5), za = zonas(shorts), zb = zonas(longs);
+  mz = Math.max(1e-9, ...za.map(z => z.v), ...zb.map(z => z.v));
+  return [`🗺 Mapa de liquidações ${m} (aproximado) — preço ${P(p)}`, "",
+    "Acima (shorts que seriam liquidados se subir):", ...(za.length ? za.slice().reverse().map(z => lin(z, "🟢")) : ["— nada relevante até +20%"]), "",
+    "Abaixo (longs que seriam liquidados se cair):", ...(zb.length ? zb.map(z => lin(z, "🔴")) : ["— nada relevante até −20%"]), "",
+    `Até ±5% do preço: ${s5 + l5 ? Math.round(s5 / (s5 + l5) * 100) : 0}% da liquidez acima × ${s5 + l5 ? Math.round(l5 / (s5 + l5) * 100) : 0}% abaixo → ${s5 > l5 * 1.3 ? "mais combustível para SUBIR (ímã acima)" : l5 > s5 * 1.3 ? "mais combustível para CAIR (ímã abaixo)" : "equilibrado"}.`,
+    "", "Barras = força relativa da zona (100% = a mais forte). Mesmo modelo do site, com dados da Gate (1h, 30 dias); o mapa do site (Binance) é a referência."].join("\n");
+}
+
+// ---------- notícias importantes ----------
+const FONTES_NEWS = [
+  {nome: "Livecoins", url: "https://livecoins.com.br/feed/", pt: true},
+  {nome: "Portal do Bitcoin", url: "https://portaldobitcoin.uol.com.br/feed/", pt: true},
+  {nome: "CoinDesk", url: "https://www.coindesk.com/arc/outboundfeeds/rss/"},
+  {nome: "The Block", url: "https://www.theblock.co/rss.xml"},
+  {nome: "Cointelegraph", url: "https://cointelegraph.com/rss"}];
+const NEWS_FORTE = /\b(etfs?|sec|fed|fomc|juros|rate cuts?|blackrock|hack(ed|er|ers)?|hackead|exploit|roub|liquidat|liquida[çc]|tether|saylor|microstrategy|trump|tarifa|tariffs?|cpi|infla[çc][ãa]o|inflation|fal[êe]ncia|bankrupt|reserva estrat|strategic reserve|crash|despenc|plung|all-time high|recorde|record high|powell|stablecoin act|genius act|clarity act)/i;
+const limpaXML = s => String(s || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&#8220;|&#8221;|&quot;/g, '"').replace(/&#8216;|&#8217;|&#039;/g, "'").replace(/&#8211;|&#8212;/g, "–").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+async function lerNoticias(){
+  const out = [];
+  await Promise.all(FONTES_NEWS.map(async f => { try {
+    const x = await (await fetch(f.url, {headers: {"User-Agent": "Mozilla/5.0 (LiqMap bot)"}})).text();
+    for (const it of (x.match(/<item>[\s\S]*?<\/item>/g) || []).slice(0, 20)) {
+      const tit = limpaXML((it.match(/<title>([\s\S]*?)<\/title>/) || [])[1]), link = limpaXML((it.match(/<link>([\s\S]*?)<\/link>/) || [])[1]).split("?utm")[0];
+      const dt = Date.parse(limpaXML((it.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1])) || 0;
+      if (tit && link) out.push({f: f.nome, pt: !!f.pt, tit, link, t: dt, forte: NEWS_FORTE.test(tit)});
+    } } catch (e) {} }));
+  return out.sort((a, b) => b.t - a.t);
+}
+const idNews = n => { let h = 0; for (const c of n.link) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
+async function verificarNoticias(bot, agoraS){
+  const ns = await lerNoticias(); if (!ns.length) return [];
+  const vistos = new Set(bot.newsVistos || []), primeira = !bot.newsVistos, novas = [];
+  const pal = t => new Set(t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9$]+/).filter(x => x.length > 2));
+  const recentes = (bot.newsTit || []).filter(x => agoraS - x[0] < 12 * 3600);
+  const parecida = t => { const a = pal(t); return recentes.some(([, b]) => { const B = new Set(b.split(" ")); let c = 0; a.forEach(x => B.has(x) && c++); return c >= Math.max(2, Math.min(a.size, B.size) * 0.6); }); };
+  for (const n of ns) { const id = idNews(n); if (vistos.has(id)) continue; vistos.add(id);
+    if (!primeira && n.forte && n.t > Date.now() - 3 * 36e5 && !parecida(n.tit)) { novas.push(n); recentes.push([agoraS, [...pal(n.tit)].join(" ")]); } }
+  bot.newsTit = recentes.slice(-60);
+  bot.newsVistos = [...vistos].slice(-400);
+  // no máximo 3 avisos por hora
+  bot.newsEnv = (bot.newsEnv || []).filter(t => agoraS - t < 3600);
+  const vai = novas.slice(0, Math.max(0, 3 - bot.newsEnv.length));
+  vai.forEach(() => bot.newsEnv.push(agoraS));
+  return vai.map(n => `📰 ${n.tit}\n${n.f}${n.pt ? "" : " (EN)"} · ${horaBRT(n.t / 1000)}\n${n.link}`);
+}
+async function textoNoticias(){
+  const ns = (await lerNoticias()).filter(n => n.t > Date.now() - 24 * 36e5);
+  if (!ns.length) return "Não consegui ler as notícias agora. Tente de novo em alguns minutos.";
+  const fortes = ns.filter(n => n.forte).slice(0, 8), outras = ns.filter(n => !n.forte).slice(0, Math.max(4, 10 - fortes.length));
+  const lin = n => `• ${horaBRT(n.t / 1000)} ${n.tit} — ${n.f}${n.pt ? "" : " (EN)"}\n  ${n.link}`;
+  return ["📰 Notícias das últimas 24h", ...(fortes.length ? ["", "🔴 Importantes:", ...fortes.map(lin)] : []), "", "Outras:", ...outras.map(lin)].join("\n");
+}
+
+// ---------- stablecoins (DefiLlama): emissão ou resgate grande em 24h ----------
+async function stablesAgora(){
+  const j = await (await fetch("https://stablecoins.llama.fi/stablecoins?includePrices=false")).json();
+  const out = {};
+  for (const s of ["USDT", "USDC"]) { const a = j.peggedAssets.find(x => x.symbol === s); if (a) out[s] = {v: a.circulating.peggedUSD, d1: a.circulating.peggedUSD - a.circulatingPrevDay.peggedUSD, d7: a.circulating.peggedUSD - a.circulatingPrevWeek.peggedUSD}; }
+  return out;
+}
+async function verificarStables(bot){
+  const st = await stablesAgora(), msgs = [], hoje = new Date().toISOString().slice(0, 10);
+  bot.stAviso = bot.stAviso || {};
+  for (const [s, x] of Object.entries(st)) {
+    if (Math.abs(x.d1) < 1e9) continue;
+    const k = s + (x.d1 > 0 ? "+" : "-"); if (bot.stAviso[k] === hoje) continue; bot.stAviso[k] = hoje;
+    msgs.push(`💵 ${s} ${x.d1 > 0 ? "emitiu" : "resgatou"} ${usB(Math.abs(x.d1))} em 24h (total ${usB(x.v)}; 7 dias ${usB(x.d7, true)}).\n${x.d1 > 0 ? "Dinheiro novo entrando no cripto: costuma anteceder compras." : "Dinheiro saindo do cripto: menos poder de compra."}`);
+  }
+  return msgs;
 }
