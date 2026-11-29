@@ -33,6 +33,16 @@ export default {
   // abrir o endereço do Worker no navegador mostra o status; /rodar força uma verificação agora
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
+    if (u.pathname === "/conferir") {   // segunda fonte para o relatório do site
+      const cab = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"};
+      try {
+        const b = await base(env);
+        if (!TG || u.searchParams.get("k") !== await chaveConferir(TG.token)) return new Response(JSON.stringify({erro: "chave inválida (reconecte o Telegram no site)"}), {status: 403, headers: cab});
+        const m = String(u.searchParams.get("m") || "BTC").toUpperCase();
+        if (!MOEDAS_LIQ.includes(m)) return new Response(JSON.stringify({erro: "moeda sem segunda fonte"}), {status: 400, headers: cab});
+        return new Response(JSON.stringify(await conferir(m, b)), {headers: cab});
+      } catch (e) { return new Response(JSON.stringify({erro: e.message}), {status: 500, headers: cab}); }
+    }
     if (u.pathname === "/tg" && req.method === "POST") {
       // mensagens do Telegram: confere o segredo, responde 200 na hora e processa em segundo plano
       let upd; try { upd = await req.json(); } catch (e) { return new Response("ok"); }
@@ -279,7 +289,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 9, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 10, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -297,7 +307,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 9, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 10, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -1408,7 +1418,7 @@ async function verificarCascata(bot, agoraS){
 }
 
 // ---------- mapa de liquidações aproximado: mesmo modelo do site, com velas e open interest da Gate (1h, 30 dias) ----------
-async function textoMapa(m){
+async function textoMapa(m, comoObjeto = false){
   const [ks, st] = await Promise.all([
     fetch(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${m}_USDT&interval=1h&limit=720`).then(r => r.json()),
     gateStats(m, "1h", 720)]);
@@ -1440,6 +1450,8 @@ async function textoMapa(m){
   const perto = (arr, pc) => { let s = 0; for (let b = 0; b < F; b++) if (Math.abs(centro(b) / p - 1) * 100 <= pc) s += arr[b]; return s; };
   const s5 = perto(shorts, 5), l5 = perto(longs, 5), za = zonas(shorts), zb = zonas(longs);
   mz = Math.max(1e-9, ...za.map(z => z.v), ...zb.map(z => z.v));
+  if (comoObjeto) { const z = x => ({de: centro(x.ini), ate: centro(x.fim + 1), pico: centro(x.pico), dist: (centro(x.pico) / p - 1) * 100, forca: Math.round(x.v / mz * 100)});
+    return {p, acima: za.map(z), abaixo: zb.map(z), acima5: s5 + l5 ? s5 / (s5 + l5) * 100 : null}; }
   return [`🗺 Mapa de liquidações ${m} (aproximado) — preço ${P(p)}`, "",
     "Acima (shorts que seriam liquidados se subir):", ...(za.length ? za.slice().reverse().map(z => lin(z, "🟢")) : ["— nada relevante até +20%"]), "",
     "Abaixo (longs que seriam liquidados se cair):", ...(zb.length ? zb.map(z => lin(z, "🔴")) : ["— nada relevante até −20%"]), "",
@@ -1600,5 +1612,45 @@ async function testeCZ(){
     const lq = await cz("/liquidation-history", {symbols: bn.symbol, interval: "1hour", from: Math.floor(Date.now() / 1000) - 6 * 3600, to: Math.floor(Date.now() / 1000), convert_to_usd: "true"});
     out.liqBTCbinance6h = (lq[0] && lq[0].history || []).map(x => [Math.round(x.l), Math.round(x.s)]);
   }
+  return out;
+}
+
+// =====================================================================================
+// SEGUNDA FONTE para o relatório do site (/conferir?m=ETH&k=CHAVE): os mesmos números vindos de outras
+// corretoras e fontes, para o site comparar com o que ele calculou pela Binance.
+// A chave é derivada do token do bot (o site já tem esse token nas configurações sincronizadas).
+// =====================================================================================
+async function chaveConferir(token){
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("liqmap-conferir:" + token));
+  return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 40);
+}
+async function conferir(m, b){
+  const agoraS = Math.floor(Date.now() / 1000), out = {m, quando: Date.now(), fontes: []};
+  const [kr, ctx, mapa, gf] = await Promise.all([pega(kraken(m, 60)), pega(hlCtx()), pega(textoMapa(m, true)),
+    pega(fetch(`https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract=${m}_USDT&limit=9`).then(r => r.json()))]);
+  out.preco = {kraken: kr ? kr[kr.length - 1].c : null, hyperliquid: ctx && ctx[m] ? +ctx[m].markPx : null};
+  out.funding = {};   // % por 8h
+  if (ctx && ctx[m]) out.funding.Hyperliquid = +ctx[m].funding * 800;
+  if (Array.isArray(gf) && gf.length) out.funding.Gate = gf.reduce((a, x) => a + +x.r, 0) / gf.length * 100;
+  if (mapa) out.mapa = mapa;
+  if (CZ) {
+    try {
+      const mk = (await mercadosCZ())[m] || [], usdt = mk.filter(x => x.q === "USDT"), nome = x => x.ex.replace(/ ?(futures|perpetual)/i, "");
+      out.fontes.push("Coinalyze: " + mk.map(x => nome(x) + " " + x.q).join(", "));
+      const [fh, oh, lq] = await Promise.all([
+        pega(cz("/funding-rate-history", {symbols: usdt.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 3 * 86400, to: agoraS})),
+        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 26 * 3600, to: agoraS, convert_to_usd: "true"})),
+        pega(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"}))]);
+      for (const x of fh || []) { const s = usdt.find(y => y.symbol === x.symbol), h = x.history || []; if (s && h.length) out.funding[nome(s)] = fundPct(h.reduce((a, y) => a + +y.c, 0) / h.length); }
+      if (oh) { const por = {}, tot = {};
+        for (const x of oh) { const s = mk.find(y => y.symbol === x.symbol); if (!s) continue; const h = x.history || []; if (h.length < 2) continue;
+          const ag = +h[h.length - 1].c, an = (h.find(y => y.t >= agoraS - 24 * 3600) || h[0]).c;
+          const k = nome(s); por[k] = por[k] || {usd: 0, ant: 0}; por[k].usd += ag; por[k].ant += +an; tot.usd = (tot.usd || 0) + ag; tot.ant = (tot.ant || 0) + +an; }
+        out.oi = {usd: tot.usd, var24: tot.ant ? (tot.usd / tot.ant - 1) * 100 : null, por: Object.fromEntries(Object.entries(por).map(([k, v]) => [k, {usd: v.usd, var24: v.ant ? (v.usd / v.ant - 1) * 100 : null}]))}; }
+      if (lq) { const s = h => { let l = 0, sh = 0; for (const x of lq) for (const y of x.history || []) if (y.t >= agoraS - h * 3600) { l += +y.l || 0; sh += +y.s || 0; } return {l, s: sh}; };
+        out.liq = {h1: s(1), h4: s(4), h24: s(24), fonte: [...new Set(mk.map(nome))].join(", ")}; }
+    } catch (e) { out.erroCZ = e.message; }
+  } else out.fontes.push("sem Coinalyze (só Gate e Hyperliquid)");
+  if (MOEDAS_BOT[m].cm) { try { const f = await calcFundo(m); aplicarOI(f, m, b.bot); out.fundo = {n: f.n, meio: f.meio, itens: f.out.map(x => ({nome: x.nome, st: x.st, valor: x.valor}))}; } catch (e) {} }
   return out;
 }

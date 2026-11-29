@@ -49,8 +49,63 @@ function perfil(v){
 }
 const saldo = (v, n) => { let s = 0; for (const k of v.slice(-n)) s += 2 * k.b - k.q; return s; };
 
+// ---------- segunda fonte: os mesmos números por outras corretoras (via vigia do Cloudflare + Coinalyze) ----------
+const URL_VIGIA = "https://liqmap-vigia.gefersonmarques.workers.dev";
+async function segundaFonte(base){
+  const tg = cfg.telegram;
+  if (!tg || !tg.token) return {erro: "conecte o Telegram em Ajustes para ativar a segunda fonte"};
+  if (!["BTC", "ETH", "SOL", "XRP"].includes(base)) return {erro: "sem segunda fonte para " + base};
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("liqmap-conferir:" + tg.token));
+  const k = [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 40);
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 25000);
+  try { const r = await fetch(`${URL_VIGIA}/conferir?m=${base}&k=${k}`, {signal: ctl.signal}); const j = await r.json(); if (!r.ok) return {erro: j.erro || "HTTP " + r.status}; return j; }
+  catch (e) { return {erro: e.name === "AbortError" ? "a segunda fonte demorou demais" : "segunda fonte fora do ar (" + e.message + ")"}; }
+  finally { clearTimeout(to); }
+}
+function secaoConferencia(sf, x){
+  const L = ["10) CONFERÊNCIA COM SEGUNDA FONTE (outras corretoras; diminui a margem de erro)"];
+  if (!sf || sf.erro) { L.push("- indisponível: " + ((sf && sf.erro) || "sem resposta")); return L; }
+  const ic = n => n === 2 ? "✅" : n === 1 ? "⚠️" : "❌", placar = [];
+  const item = (nota, txt) => { placar.push(nota); L.push(`- ${ic(nota)} ${txt}`); };
+  // preço
+  const ps = Object.entries({"Kraken spot": sf.preco && sf.preco.kraken, "Hyperliquid": sf.preco && sf.preco.hyperliquid}).filter(([, v]) => v);
+  if (x.preco && ps.length) { const dm = Math.max(...ps.map(([, v]) => Math.abs((v / x.preco - 1) * 100)));
+    item(dm < 0.3 ? 2 : dm < 1 ? 1 : 0, `Preço: Binance ${P(x.preco)} · ` + ps.map(([k, v]) => `${k} ${P(v)} (${pc((v / x.preco - 1) * 100, 2)})`).join(" · ")); }
+  // funding
+  const fs = Object.entries(sf.funding || {}).filter(([, v]) => v != null && isFinite(v));
+  if (fs.length) { const vs = fs.map(([, v]) => v).sort((a, b) => a - b), med = vs[Math.floor(vs.length / 2)];
+    const txt = fs.map(([k, v]) => `${k} ${f2(v, 4)}%`).join(" · ");
+    if (x.fund != null) { const mesmoSinal = Math.sign(x.fund) === Math.sign(med) || Math.abs(x.fund) < 0.002 || Math.abs(med) < 0.002, perto = Math.abs(x.fund - med) <= 0.006;
+      item(mesmoSinal && perto ? 2 : mesmoSinal ? 1 : 0, `Funding (média 3 dias, por 8h): site/Binance ${f2(x.fund, 4)}% · fontes: ${txt} → mediana ${f2(med, 4)}%`); }
+    else L.push(`- Funding (por 8h): ${txt}`); }
+  // open interest
+  if (sf.oi && sf.oi.var24 != null) { const v2 = sf.oi.var24, por = Object.entries(sf.oi.por || {}).map(([k, v]) => `${k} ${pc(v.var24, 1)}`).join(" · ");
+    if (x.oi24 != null) { const mesma = Math.sign(x.oi24) === Math.sign(v2) || (Math.abs(x.oi24) < 1 && Math.abs(v2) < 1);
+      item(mesma ? 2 : Math.abs(x.oi24 - v2) < 3 ? 1 : 0, `Open interest 24h: site/Binance ${pc(x.oi24, 2)} · somado das corretoras ${pc(v2, 2)} (${us(sf.oi.usd)}; ${por})`); }
+    else L.push(`- Open interest somado: ${us(sf.oi.usd)} · 24h ${pc(v2, 2)} (${por})`); }
+  // liquidações
+  if (sf.liq) { const f = q => { const t = q.l + q.s; return `${us(t)}${t ? ` (${Math.round(q.l / t * 100)}% longs)` : ""}`; };
+    L.push(`- ℹ️ Liquidações reais (${sf.liq.fonte}): 1h ${f(sf.liq.h1)} · 4h ${f(sf.liq.h4)} · 24h ${f(sf.liq.h24)}` + (x.lq ? ` — o site registrou ${us(x.lq.l + x.lq.s)} em 24h só com a página aberta` : "")); }
+  // mapa
+  if (sf.mapa && x.mapa && x.mapa.shorts) {
+    const confere = (zSite, lista) => lista.some(z => (zSite.preco >= z.de * 0.99 && zSite.preco <= z.ate * 1.01) || Math.abs(zSite.preco / z.pico - 1) < 0.015);
+    const ac = x.mapa.shorts.filter(z => z.dist > 0 && z.dist <= 20).sort((a, b) => a.dist - b.dist)[0], ab = x.mapa.longs.filter(z => z.dist < 0 && z.dist >= -20).sort((a, b) => b.dist - a.dist)[0];
+    const ok2 = [ac && confere(ac, sf.mapa.acima), ab && confere(ab, sf.mapa.abaixo)].filter(v => v != null);
+    if (ac || ab) item(ok2.every(Boolean) ? 2 : ok2.some(Boolean) ? 1 : 0, `Mapa — zona mais próxima: ${ac ? `acima ${P(ac.preco)} ${confere(ac, sf.mapa.acima) ? "confirmada" : "NÃO aparece na 2ª fonte"}` : ""}${ac && ab ? " · " : ""}${ab ? `abaixo ${P(ab.preco)} ${confere(ab, sf.mapa.abaixo) ? "confirmada" : "NÃO aparece na 2ª fonte"}` : ""}`);
+    L.push(`  2ª fonte (modelo do LiqMap com dados da Gate): acima ${sf.mapa.acima.map(z => `${P(z.pico)} (${pc(z.dist)}, força ${z.forca}%)`).join("; ") || "—"} | abaixo ${sf.mapa.abaixo.map(z => `${P(z.pico)} (${pc(z.dist)}, força ${z.forca}%)`).join("; ") || "—"}`);
+    if (sf.mapa.acima5 != null && x.mapa.s5 + x.mapa.l5 > 0) { const ladoSite = x.mapa.s5 > x.mapa.l5 ? "acima" : "abaixo", lado2 = sf.mapa.acima5 > 50 ? "acima" : "abaixo";
+      item(ladoSite === lado2 ? 2 : 1, `Liquidez até ±5%: site mais ${ladoSite} (${Math.round(x.mapa.s5 / (x.mapa.s5 + x.mapa.l5) * 100)}% acima) · 2ª fonte mais ${lado2} (${Math.round(sf.mapa.acima5)}% acima)`); } }
+  // painel de fundo
+  if (sf.fundo && x.fundoN != null) item(Math.abs(sf.fundo.n - x.fundoN) <= 1 ? 2 : 1, `Painel de fundo: site ${x.fundoN}/10 · 2ª fonte ${sf.fundo.n}/10` + (sf.fundo.n !== x.fundoN ? " (diferença vem de funding/OI de outras corretoras ou de dado faltando)" : ""));
+  const ok = placar.filter(n => n === 2).length, at = placar.filter(n => n === 1).length, er = placar.filter(n => n === 0).length;
+  L.push(`- RESULTADO: ${ok} ✅ conferem · ${at} ⚠️ diferem um pouco · ${er} ❌ divergem` + (at + er ? " → trate os itens ⚠️/❌ com mais cautela na análise." : " → dados consistentes entre as fontes."));
+  if (sf.fontes && sf.fontes.length) L.push(`  Fontes da conferência: ${sf.fontes.join("; ")}; Gate; Hyperliquid; Kraken.`);
+  return L;
+}
+
 async function gerar(){
   const s = cfg.simbolo, base = s.replace("USDT", ""), agora = Date.now();
+  const sfP = segundaFonte(base).catch(e => ({erro: e.message}));
   const fapi = "https://fapi.binance.com", spot = "https://data-api.binance.vision";
   const [m1, oi5, oiD] = await Promise.all([
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1m&limit=1500`)),
@@ -252,6 +307,14 @@ async function gerar(){
   // a próxima decisão do Fed aparece sempre, mesmo fora da janela
   const fomc = evs.find(e => e.orig === "FOMC Statement");
   if (fomc && !altos.includes(fomc)) L.push(`Próxima decisão de juros do Fed (FOMC): ${dataCurta(fomc.t)} (em ${Math.ceil((fomc.t - agora) / DIA)} dias)`);
+  L.push("");
+  try {
+    let lq = null; try { const a = JSON.parse(localStorage.getItem("liqmap-liqs-" + s) || "[]").filter(x => agora - x.t < DIA); if (a.length) lq = {l: a.filter(x => x.l).reduce((t, x) => t + x.u, 0), s: a.filter(x => !x.l).reduce((t, x) => t + x.u, 0)}; } catch (e) {}
+    const fundM = fund && fund.length ? fund.reduce((a, x) => a + +x.fundingRate, 0) / fund.length * 100 : null;
+    const oi24 = oiAg && oiH && oiH.length ? (+oiAg.openInterest / +oiH[0].sumOpenInterest - 1) * 100 : null;
+    const fundoN = fundo && fundo.out ? fundo.out.filter(x => x.st === 2).length : null;
+    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, lq, mapa, fundoN}));
+  } catch (e) { L.push("10) CONFERÊNCIA COM SEGUNDA FONTE: erro (" + e.message + ")"); }
   L.push("");
   L.push("Observação: estimativas e indicadores técnicos; não é recomendação de investimento.");
   return L.join("\n");
