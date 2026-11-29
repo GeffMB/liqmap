@@ -50,6 +50,7 @@ export default {
     if (u.pathname === "/rodar") {
       try {
         const r = await vigiar(env, new Date(), true);
+        if (env.COINALYZE_KEY) { CZ = env.COINALYZE_KEY; try { r.coinalyze = await testeCZ(); } catch (e) { r.coinalyze = "erro: " + e.message; } } else r.coinalyze = "sem chave (COINALYZE_KEY)";
         if (TG) {   // registra o webhook do bot (só muda algo se o endereço/token mudou)
           const b = await base(env), url = u.origin + "/tg", ass = url + "|" + (await segredoTG(TG.token)).slice(0, 8) + "|v10" + (IA ? "ia" : "");
           if (b.bot.webhook !== ass || u.searchParams.has("webhook")) { const w = await configurarWebhook(url); r.bot = w.ok ? "webhook registrado agora" : "erro no webhook: " + w.description; if (w.ok) { b.bot.webhook = ass; await salvarBot(env, b.gid, b.bot); } }
@@ -492,6 +493,9 @@ async function kraken(m, intervalo){
 }
 // funding (média de 3 dias, por 8h) e open interest de 30 dias em corretora centralizada (Gate → OKX), como o site faz com a Binance
 async function fundingCEX(m){
+  if (CZ) try { const s = (await mercadosCZ())[m]; const bn = s && s.find(x => /binance/i.test(x.ex) && x.q === "USDT");
+    if (bn) { const h = await cz("/funding-rate-history", {symbols: bn.symbol, interval: "1hour", from: Math.floor(Date.now() / 1000) - 3 * 86400, to: Math.floor(Date.now() / 1000)});
+      const v = h[0] && h[0].history || []; if (v.length > 24) { const med = v.reduce((a, x) => a + +x.c, 0) / v.length; return {v: fundPct(med), fonte: "Binance"}; } } } catch (e) {}
   try { const j = await (await fetch("https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract=" + m + "_USDT&limit=9")).json();
     if (Array.isArray(j) && j.length) return {v: j.reduce((a, x) => a + +x.r, 0) / j.length * 100, fonte: "Gate"}; } catch (e) {}
   try { const j = await (await fetch("https://www.okx.com/api/v5/public/funding-rate-history?instId=" + m + "-USDT-SWAP&limit=9")).json();
@@ -501,6 +505,9 @@ async function fundingCEX(m){
   return null;
 }
 async function oiCEX(m){
+  if (CZ) try { const s = (await mercadosCZ())[m]; const bn = s && s.find(x => /binance/i.test(x.ex) && x.q === "USDT");
+    if (bn) { const h = await cz("/open-interest-history", {symbols: bn.symbol, interval: "daily", from: Math.floor(Date.now() / 1000) - 31 * 86400, to: Math.floor(Date.now() / 1000), convert_to_usd: "false"});
+      const s2 = (h[0] && h[0].history || []).map(x => +x.c).filter(x => x > 0); if (s2.length >= 7) return {pico: Math.max(...s2), atual: s2[s2.length - 1], dias: s2.length, fonte: "Binance"}; } } catch (e) {}
   try { const j = await (await fetch("https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=" + m + "_USDT&interval=1d&limit=30")).json();
     if (Array.isArray(j) && j.length >= 7) { const s = j.map(x => +x.open_interest).filter(x => x > 0); if (s.length >= 7) return {pico: Math.max(...s), atual: s[s.length - 1], dias: s.length, fonte: "Gate"}; } } catch (e) {}
   return null;
@@ -531,7 +538,7 @@ function linhaTF(nome, v){
 
 // ---------- base (Gist) ----------
 async function base(env){
-  IA = !!env.ANTHROPIC_API_KEY;
+  IA = !!env.ANTHROPIC_API_KEY; CZ = env.COINALYZE_KEY || null;
   const gid = await acharGist(env);
   const g = await gh(env, "/gists/" + gid);
   const pac = (await conteudo(g, ARQ_SYNC)) || {};
@@ -646,7 +653,7 @@ function textoFundo(m, f){
   return `🎯 Painel de fundo ${m}: ${f.n}/10 ✅${f.meio ? " (+" + f.meio + " ⚠️)" : ""} — ${faixaFundo(f.n)}\n` +
     f.out.map(x => `${x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "…"} ${x.nome}: ${x.valor}`).join("\n") +
     (f.out.some(x => x.st === -1) ? `\n\n(… = fonte fora do ar agora; tente de novo em alguns minutos.)` : "") +
-    `\n\nFontes do bot: preço spot da Kraken (reserva: OKX), funding e OI da Gate. O site usa a Binance; diferenças pequenas são normais.`;
+    `\n\nFontes do bot: preço spot da Kraken (reserva: OKX); funding e OI da corretora indicada em cada linha. Diferenças pequenas para o site são normais.`;
 }
 
 // ---------- relatório ----------
@@ -1355,6 +1362,7 @@ function somaLiq(st, desdeS){
   let l = 0, s = 0; for (const x of st) if (x.time >= desdeS) { l += +x.long_liq_usd || 0; s += +x.short_liq_usd || 0; } return {l, s};
 }
 async function textoLiq(alvo){
+  if (CZ) try { return await textoLiqCZ(alvo); } catch (e) { console.log("coinalyze liq", e.message); }
   const agoraS = Date.now() / 1000, moedas = alvo ? [alvo] : MOEDAS_LIQ;
   const L = [`💥 Liquidações — ${alvo || "BTC, ETH, SOL e XRP"} (Gate + OKX)`], tot = {1: {l: 0, s: 0}, 4: {l: 0, s: 0}, 24: {l: 0, s: 0}};
   let maiores = [];
@@ -1378,6 +1386,7 @@ async function textoLiq(alvo){
 }
 // cascata: liquidações da última hora bem acima da média dos últimos 7 dias (confere a cada 5 min)
 async function verificarCascata(bot, agoraS){
+  if (CZ) try { return await cascataCZ(bot, agoraS); } catch (e) { console.log("coinalyze cascata", e.message); }
   bot.liqBase = bot.liqBase || {};
   const hoje = new Date(agoraS * 1000).toISOString().slice(0, 10);
   if (bot.liqBase.dia !== hoje) {   // média por hora dos últimos 7 dias, atualizada 1 vez por dia
@@ -1499,4 +1508,97 @@ async function verificarStables(bot){
     msgs.push(`💵 ${s} ${x.d1 > 0 ? "emitiu" : "resgatou"} ${usB(Math.abs(x.d1))} em 24h (total ${usB(x.v)}; 7 dias ${usB(x.d7, true)}).\n${x.d1 > 0 ? "Dinheiro novo entrando no cripto: costuma anteceder compras." : "Dinheiro saindo do cripto: menos poder de compra."}`);
   }
   return msgs;
+}
+
+// =====================================================================================
+// COINALYZE (grátis, chave em COINALYZE_KEY no Cloudflare): liquidações, open interest e funding
+// da Binance, Bybit, OKX e Bitget já somados — o bot não fala com a Binance diretamente (ela bloqueia o Cloudflare).
+// Limite: 40 "chamadas" por minuto; cada moeda×corretora pedida conta como 1.
+// =====================================================================================
+let CZ = null;
+const MEMO_CZ = {t: 0, m: null};
+async function cz(caminho, params = {}){
+  const q = new URLSearchParams(params).toString();
+  const r = await fetch("https://api.coinalyze.net/v1" + caminho + (q ? "?" + q : ""), {headers: {api_key: CZ}});
+  if (r.status === 429) throw new Error("Coinalyze: limite por minuto (tente em " + (r.headers.get("Retry-After") || "alguns") + " s)");
+  if (!r.ok) throw new Error("Coinalyze HTTP " + r.status);
+  return r.json();
+}
+// funding da Coinalyze: aceita fração (0,0001) ou porcentagem (0,01) e devolve sempre em % por período
+const fundPct = v => Math.abs(v) < 0.003 ? v * 100 : v;
+// descobre os contratos perpétuos de BTC/ETH/SOL/XRP nas corretoras grandes (1 vez a cada 12 h)
+async function mercadosCZ(){
+  if (MEMO_CZ.m && Date.now() - MEMO_CZ.t < 12 * 36e5) return MEMO_CZ.m;
+  const [exs, fm] = await Promise.all([cz("/exchanges"), cz("/future-markets")]);
+  const nome = {}; for (const e of exs) nome[e.code] = e.name;
+  const PRI = [["binance", "USDT"], ["bybit", "USDT"], ["okx", "USDT"], ["bitget", "USDT"], ["binance", "USD"]];
+  const out = {};
+  for (const m of MOEDAS_LIQ) {
+    const cands = fm.filter(x => x.is_perpetual && String(x.base_asset).toUpperCase() === m).map(x => ({symbol: x.symbol, ex: nome[x.exchange] || x.exchange, q: String(x.quote_asset).toUpperCase()}));
+    out[m] = [];
+    for (const [ex, q] of PRI) { const c = cands.find(x => new RegExp(ex, "i").test(x.ex) && x.q === q && !out[m].includes(x)); if (c) out[m].push(c); }
+  }
+  MEMO_CZ.t = Date.now(); MEMO_CZ.m = out;
+  return out;
+}
+async function liqCZ(moedas, intervalo, desdeS){
+  const mk = await mercadosCZ(), syms = moedas.flatMap(m => (mk[m] || []).map(x => Object.assign({m}, x))).slice(0, 20);
+  if (!syms.length) throw new Error("Coinalyze sem contratos");
+  const h = await cz("/liquidation-history", {symbols: syms.map(x => x.symbol).join(","), interval: intervalo, from: Math.floor(desdeS), to: Math.floor(Date.now() / 1000), convert_to_usd: "true"});
+  const porSym = {}; for (const x of h) porSym[x.symbol] = x.history || [];
+  return syms.map(s => Object.assign({}, s, {hist: porSym[s.symbol] || []}));
+}
+async function textoLiqCZ(alvo){
+  const agoraS = Date.now() / 1000, moedas = alvo ? [alvo] : MOEDAS_LIQ;
+  const dados = await liqCZ(moedas, "15min", agoraS - 86400);
+  const soma = (lista, h) => { let l = 0, s = 0; for (const d of lista) for (const x of d.hist) if (x.t >= agoraS - h * 3600) { l += +x.l || 0; s += +x.s || 0; } return {l, s}; };
+  const fmt = x => { const t = x.l + x.s; return `${usB(t)}${t ? ` (${Math.round(x.l / t * 100)}% longs)` : ""}`; };
+  const corretoras = [...new Set(dados.map(d => d.ex.replace(/ ?(futures|perpetual)/i, "")))].join(", ");
+  const L = [`💥 Liquidações — ${alvo || "BTC, ETH, SOL e XRP"}`, `(${corretoras})`];
+  for (const m of moedas) { const dm = dados.filter(d => d.m === m); if (!dm.length) continue;
+    L.push("", `${m}: 1h ${fmt(soma(dm, 1))} · 4h ${fmt(soma(dm, 4))} · 24h ${fmt(soma(dm, 24))}`);
+    if (alvo) { const pe = dm.map(d => { const x = soma([d], 24); return `${d.ex.replace(/ ?(futures|perpetual)/i, "")} ${usB(x.l + x.s)}`; }); L.push("Por corretora (24h): " + pe.join(" · ")); } }
+  if (!alvo) { const t = soma(dados, 24), u = soma(dados, 1);
+    L.push("", `Total 24h: ${usB(t.l + t.s)} · longs ${usB(t.l)} · shorts ${usB(t.s)}`, `Última hora: ${usB(u.l + u.s)} (${u.l >= u.s ? "mais longs" : "mais shorts"} liquidados)`); }
+  // maior período de 15 min nas últimas 24h (onde foi o pico)
+  const pico = {}; for (const d of dados) for (const x of d.hist) { pico[x.t] = (pico[x.t] || 0) + (+x.l || 0) + (+x.s || 0); }
+  const pk = Object.entries(pico).sort((a, b) => b[1] - a[1])[0];
+  if (pk && pk[1] > 0) L.push(`Pico: ${usB(pk[1])} em 15 min às ${dataBRT(+pk[0] * 1000)}`);
+  const ok = (await Promise.all(moedas.filter(m => OKX_CTVAL[m]).map(m => pega(okxLiq(m).then(o => o.map(x => Object.assign({m}, x))))))).flat().filter(x => x && x.t > Date.now() - 864e5).sort((a, b) => b.usd - a.usd);
+  if (ok.length) L.push("", "Maiores ordens individuais (OKX, 24h):", ...ok.slice(0, 5).map(x => `• ${dataBRT(x.t)} ${x.m} ${x.lado === "long" ? "🔴 long" : "🟢 short"} ${usB(x.usd)} a ${P(x.px)}`));
+  L.push("", "Fonte: Coinalyze (corretoras somadas). O CoinGlass soma ainda mais corretoras, então pode mostrar um pouco mais.");
+  return L.join("\n");
+}
+async function cascataCZ(bot, agoraS){
+  bot.liqBaseCZ = bot.liqBaseCZ || {};
+  const hoje = new Date(agoraS * 1000).toISOString().slice(0, 10);
+  if (bot.liqBaseCZ.dia !== hoje) {   // média por hora dos últimos 7 dias (1 vez por dia)
+    const d7 = await liqCZ(MOEDAS_LIQ, "1hour", agoraS - 7 * 86400);
+    let t = 0; for (const d of d7) for (const x of d.hist) t += (+x.l || 0) + (+x.s || 0);
+    if (t > 0) bot.liqBaseCZ = {dia: hoje, media: t / (7 * 24)};
+    return null;   // não pede mais nada neste minuto (limite de 40 chamadas por minuto)
+  }
+  const d1 = await liqCZ(MOEDAS_LIQ, "5min", agoraS - 3600);
+  let l = 0, s = 0; const por = {};
+  for (const d of d1) for (const x of d.hist) if (x.t >= agoraS - 3600) { l += +x.l || 0; s += +x.s || 0; por[d.m] = (por[d.m] || 0) + (+x.l || 0) + (+x.s || 0); }
+  const t = l + s, base = bot.liqBaseCZ.media || 0;
+  if (!base || t < Math.max(4 * base, 20e6)) return null;
+  const ult = bot.liqAviso || {t: 0, v: 0};
+  if (agoraS - ult.t < 2 * 3600 && t < 2 * ult.v) return null;
+  bot.liqAviso = {t: agoraS, v: t};
+  return `💥 Liquidações em massa: ${usB(t)} na última hora (${f2(t / base, 1)}× a média por hora dos últimos 7 dias).\n` +
+    `${Math.round(l / t * 100)}% longs · ${Math.round(s / t * 100)}% shorts — ${l > s ? "comprados alavancados sendo liquidados (queda forçada)" : "vendidos alavancados sendo liquidados (short squeeze)"}.\n` +
+    Object.entries(por).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${m} ${usB(v)}`).join(" · ") +
+    `\nBinance, Bybit, OKX e Bitget (Coinalyze) · /liq para detalhes · /mapaBTC para as próximas zonas`;
+}
+async function testeCZ(){
+  const mk = await mercadosCZ(), n = Object.values(mk).reduce((a, x) => a + x.length, 0);
+  const bn = (mk.BTC || []).find(x => /binance/i.test(x.ex) && x.q === "USDT");
+  const out = {contratos: n, porMoeda: Object.fromEntries(Object.entries(mk).map(([m, l]) => [m, l.map(x => x.ex + " " + x.q).join(", ")]))};
+  if (bn) {
+    const f = await cz("/funding-rate", {symbols: bn.symbol}); out.fundingBTCbinance = f[0] && f[0].value;
+    const lq = await cz("/liquidation-history", {symbols: bn.symbol, interval: "1hour", from: Math.floor(Date.now() / 1000) - 6 * 3600, to: Math.floor(Date.now() / 1000), convert_to_usd: "true"});
+    out.liqBTCbinance6h = (lq[0] && lq[0].history || []).map(x => [Math.round(x.l), Math.round(x.s)]);
+  }
+  return out;
 }
