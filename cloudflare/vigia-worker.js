@@ -707,7 +707,7 @@ async function textoRelatorio(m, dados, bot){
     const vp = perfilVol(h1.slice(-720));
     if (vp) L.push(`- Perfil de volume 30 dias: POC ${P(vp.poc)} · VAH ${P(vp.vah)} · VAL ${P(vp.val)} → preço ${p >= vp.vah ? "acima da área de valor" : p <= vp.val ? "abaixo da área de valor" : "dentro da área de valor"}`);
     const nus = [...pocsNus(h1, 86400, 30, "dia"), ...(h4 ? pocsNus(h4, 7 * 86400, 12, "semana") : [])].map(x => Object.assign(x, {d: (x.poc / p - 1) * 100})).sort((a, b) => Math.abs(a.d) - Math.abs(b.d)).slice(0, 8);
-    if (nus.length) L.push("- POCs nus (ainda não tocados, costumam atrair o preço): " + nus.map(x => `${x.tipo} ${dataBRT(x.ini * 1000, false)} em ${P(x.poc)} (${pcB(x.d)})`).join("; "));
+    if (nus.length) L.push("- POCs nus (ainda não tocados, costumam atrair o preço): " + nus.map(x => `${x.tipo} ${dataBRT(x.ini * 1000 + 432e5, false)} em ${P(x.poc)} (${pcB(x.d)})`).join("; "));
     const al = linhasDe(dados, m).filter(d => (d.tipo === "horizontal" || d.tipo === "raioH") && d.pts && d.pts[0]);
     if (al.length) L.push("- Minhas linhas: " + al.sort((a, b) => b.pts[0].p - a.pts[0].p).map(d => `${P(d.pts[0].p)} (${pcB((d.pts[0].p / p - 1) * 100)})${d.alerta ? " [alerta]" : ""}${d.nota ? ' "' + d.nota + '"' : ""}`).join("; "));
     L.push("");
