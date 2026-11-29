@@ -129,3 +129,36 @@ if __name__ == "__main__":
         diag_apagados()
     except Exception as e:
         print("diag apagados erro:", e)
+
+
+def diag_conferir():
+    """Testa a segunda fonte do relatório (/conferir) sem mostrar token nem chave."""
+    import hashlib
+    import urllib.request
+    g = gh("/gists/" + achar_gist())
+    pac = conteudo(g, ARQ_SYNC) or {}
+    cfg = json.loads((pac.get("dados") or {}).get("liqmap2") or "{}")
+    tk = (cfg.get("telegram") or {}).get("token")
+    if not tk:
+        print("conferir: sem Telegram configurado")
+        return
+    k = hashlib.sha256(("liqmap-conferir:" + tk).encode()).hexdigest()[:40]
+    try:
+        r = json.loads(urllib.request.urlopen(urllib.request.Request(f"https://liqmap-vigia.gefersonmarques.workers.dev/conferir?m=ETH&k={k}", headers={"User-Agent": "Mozilla/5.0 (liqmap-diag)"}), timeout=60).read())
+    except Exception as e:
+        print("conferir: erro", e)
+        return
+    print("conferir ETH: fontes", r.get("fontes"), "| erroCZ", r.get("erroCZ"))
+    print("  preço", r.get("preco"), "| funding %/8h", {a: round(b, 5) for a, b in (r.get("funding") or {}).items()})
+    oi = r.get("oi") or {}
+    print("  OI somado US$", round(oi.get("usd") or 0), "var24", oi.get("var24") and round(oi["var24"], 2), "| liq 24h", (r.get("liq") or {}).get("h24"))
+    mp = r.get("mapa") or {}
+    print("  mapa: preço", mp.get("p"), "| zonas acima", len(mp.get("acima") or []), "abaixo", len(mp.get("abaixo") or []), "| acima5", mp.get("acima5") and round(mp["acima5"]))
+    print("  fundo", (r.get("fundo") or {}).get("n"))
+
+
+if __name__ == "__main__":
+    try:
+        diag_conferir()
+    except Exception as e:
+        print("diag conferir erro:", e)
