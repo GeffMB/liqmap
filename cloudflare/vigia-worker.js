@@ -1524,8 +1524,8 @@ async function cz(caminho, params = {}){
   if (!r.ok) throw new Error("Coinalyze HTTP " + r.status);
   return r.json();
 }
-// funding da Coinalyze: aceita fração (0,0001) ou porcentagem (0,01) e devolve sempre em % por período
-const fundPct = v => Math.abs(v) < 0.003 ? v * 100 : v;
+// funding da Coinalyze já vem em % por período (conferido: 0,006056 = 0,006% por 8h na Binance)
+const fundPct = v => v;
 // descobre os contratos perpétuos de BTC/ETH/SOL/XRP nas corretoras grandes (1 vez a cada 12 h)
 async function mercadosCZ(){
   if (MEMO_CZ.m && Date.now() - MEMO_CZ.t < 12 * 36e5) return MEMO_CZ.m;
@@ -1589,7 +1589,7 @@ async function cascataCZ(bot, agoraS){
   return `💥 Liquidações em massa: ${usB(t)} na última hora (${f2(t / base, 1)}× a média por hora dos últimos 7 dias).\n` +
     `${Math.round(l / t * 100)}% longs · ${Math.round(s / t * 100)}% shorts — ${l > s ? "comprados alavancados sendo liquidados (queda forçada)" : "vendidos alavancados sendo liquidados (short squeeze)"}.\n` +
     Object.entries(por).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${m} ${usB(v)}`).join(" · ") +
-    `\nBinance, Bybit, OKX e Bitget (Coinalyze) · /liq para detalhes · /mapaBTC para as próximas zonas`;
+    `\n${[...new Set(d1.map(d => d.ex.replace(/ ?(futures|perpetual)/i, "")))].join(", ")} (Coinalyze) · /liq para detalhes · /mapaBTC para as próximas zonas`;
 }
 async function testeCZ(){
   const mk = await mercadosCZ(), n = Object.values(mk).reduce((a, x) => a + x.length, 0);
