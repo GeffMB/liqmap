@@ -96,7 +96,7 @@ function secaoConferencia(sf, x){
     if (sf.mapa.acima5 != null && x.mapa.s5 + x.mapa.l5 > 0) { const ladoSite = x.mapa.s5 > x.mapa.l5 ? "acima" : "abaixo", lado2 = sf.mapa.acima5 > 50 ? "acima" : "abaixo";
       item(ladoSite === lado2 ? 2 : 1, `Liquidez até ±5%: site mais ${ladoSite} (${Math.round(x.mapa.s5 / (x.mapa.s5 + x.mapa.l5) * 100)}% acima) · 2ª fonte mais ${lado2} (${Math.round(sf.mapa.acima5)}% acima)`); } }
   // painel de fundo
-  if (sf.fundo && x.fundoN != null) item(Math.abs(sf.fundo.n - x.fundoN) <= 1 ? 2 : 1, `Painel de fundo: site ${x.fundoN}/10 · 2ª fonte ${sf.fundo.n}/10` + (sf.fundo.n !== x.fundoN ? " (diferença vem de funding/OI de outras corretoras ou de dado faltando)" : ""));
+  if (sf.fundo && x.fundoN != null) item(Math.abs(sf.fundo.n - x.fundoN) <= 1 ? 2 : 1, `Painel de fundo: site ${x.fundoN}/${x.fundoT || 10} · 2ª fonte ${sf.fundo.n}/${(sf.fundo.itens || []).length || 10}` + (sf.fundo.n !== x.fundoN ? " (diferença vem de funding/OI de outras corretoras ou de dado faltando)" : ""));
   const ok = placar.filter(n => n === 2).length, at = placar.filter(n => n === 1).length, er = placar.filter(n => n === 0).length;
   L.push(`- RESULTADO: ${ok} ✅ conferem · ${at} ⚠️ diferem um pouco · ${er} ❌ divergem` + (at + er ? " → trate os itens ⚠️/❌ com mais cautela na análise." : " → dados consistentes entre as fontes."));
   if (sf.fontes && sf.fontes.length) L.push(`  Fontes da conferência: ${sf.fontes.join("; ")}; Gate; Hyperliquid; Kraken.`);
@@ -314,7 +314,7 @@ async function gerar(){
   // 8. painel de fundo
   if (fundo && fundo.out) {
     const n = fundo.out.filter(x => x.st === 2).length, m = fundo.out.filter(x => x.st === 1).length;
-    L.push(`8) PAINEL DE FUNDO: ${n}/10 ✅` + (m ? ` (+${m} ⚠️ chegando perto)` : "") + ` — ${n >= 7 ? "sinais fortes de fundo" : n >= 4 ? "zona de atenção" : "longe de um fundo"}`);
+    L.push(`8) PAINEL DE FUNDO: ${n}/${fundo.out.length} ✅` + (m ? ` (+${m} ⚠️ chegando perto)` : "") + ` — ${n >= 7 ? "sinais fortes de fundo" : n >= 4 ? "zona de atenção" : "longe de um fundo"}`);
     for (const x of fundo.out) L.push(`- ${x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "?"} ${x.nome}: ${x.valor} (${x.detalhe})`);
     L.push("");
   }
@@ -336,8 +336,8 @@ async function gerar(){
     let lq = null; try { const a = JSON.parse(localStorage.getItem("liqmap-liqs-" + s) || "[]").filter(x => agora - x.t < DIA); if (a.length) lq = {l: a.filter(x => x.l).reduce((t, x) => t + x.u, 0), s: a.filter(x => !x.l).reduce((t, x) => t + x.u, 0)}; } catch (e) {}
     const fundM = fund && fund.length ? fund.reduce((a, x) => a + +x.fundingRate, 0) / fund.length * 100 : null;
     const oi24 = oiAg && oiH && oiH.length ? (+oiAg.openInterest / +oiH[0].sumOpenInterest - 1) * 100 : null;
-    const fundoN = fundo && fundo.out ? fundo.out.filter(x => x.st === 2).length : null;
-    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, lq, mapa, fundoN}));
+    const fundoN = fundo && fundo.out ? fundo.out.filter(x => x.st === 2).length : null, fundoT = fundo && fundo.out ? fundo.out.length : 10;
+    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, lq, mapa, fundoN, fundoT}));
   } catch (e) { L.push("10) CONFERÊNCIA COM SEGUNDA FONTE: erro (" + e.message + ")"); }
   L.push("");
   L.push("Observação: estimativas e indicadores técnicos; não é recomendação de investimento.");

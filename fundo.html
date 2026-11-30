@@ -63,14 +63,14 @@ td small{display:block;color:var(--sub);font-weight:400;font-size:11.5px;margin-
 </div>
 <main>
   <h2>Painel de fundo</h2>
-  <div class="sub">Checklist de 10 sinais que costumam aparecer juntos perto de fundos de ciclo. Calculado sozinho, atualiza a cada 5 minutos.</div>
+  <div class="sub">Checklist de 11 sinais que costumam aparecer juntos perto de fundos de ciclo. Calculado sozinho, atualiza a cada 5 minutos.</div>
   <div class="abas" id="abas"></div>
   <div class="placar" id="placar"><div class="sub">carregando…</div></div>
   <div class="rolar"><table id="tab"></table></div>
   <p class="nota">
     ✅ = sinal a favor de fundo · ⚠️ = chegando perto · ✖ = ainda não. O placar conta só os ✅; os ⚠️ aparecem à parte.
     Nenhum sinal sozinho marca o fundo: o que importa é <b>vários ficarem a favor ao mesmo tempo</b> — em fundos passados (dez/2018, mar/2020, nov/2022) a maior parte deles estava ✅ junto.
-    Fontes: Binance (preço, RSI, MACD, média de 200 semanas, funding e open interest), CoinMetrics (MVRV), alternative.me (Medo e Ganância) e a página Fluxos do LiqMap (ETFs, stablecoins e corretoras).
+    Fontes: Binance (preço, RSI, MACD, média de 200 semanas, funding e open interest), CoinMetrics (MVRV), alternative.me (Medo e Ganância), mempool.space (hashrate do BTC; reserva: blockchain.com) e a página Fluxos do LiqMap (ETFs, stablecoins e corretoras).
     Isto é uma ferramenta de leitura, não recomendação de investimento.
   </p>
 </main>
@@ -92,11 +92,11 @@ function montar(){
   if (!c) { $("placar").innerHTML = '<div class="sub">carregando…</div>'; $("tab").innerHTML = ""; return; }
   const ok = c.out.filter(x => x.st === 2).length, meio = c.out.filter(x => x.st === 1).length, sem = c.out.filter(x => x.st === -1).length;
   const [txt, cor] = faixa(ok);
-  document.title = `${ok}/10 ✅ ${MOEDAS[simb].nome} — Painel de fundo`;
-  $("placar").innerHTML = `<div><div class="num" style="color:${cor}">${ok}<small>/10 ✅</small></div></div>
+  document.title = `${ok}/${c.out.length} ✅ ${MOEDAS[simb].nome} — Painel de fundo`;
+  $("placar").innerHTML = `<div><div class="num" style="color:${cor}">${ok}<small>/${c.out.length} ✅</small></div></div>
     <div><div class="faixa" style="color:${cor}">${txt}</div><div class="det">${MOEDAS[simb].nome} · preço ${c.preco ? pr(c.preco) : "—"} · ${meio} ⚠️ chegando perto${sem ? ` · ${sem} sem dado agora` : ""}</div></div>
-    <div class="medidor"><div class="tr"><i style="width:${ok * 10}%;background:${cor}"></i><i style="width:${meio * 10}%;background:#f3cf7a"></i></div>
-      <div class="esc"><span>0 longe</span><span>4 atenção</span><span>7 fundo</span><span>10</span></div></div>`;
+    <div class="medidor"><div class="tr"><i style="width:${ok / c.out.length * 100}%;background:${cor}"></i><i style="width:${meio / c.out.length * 100}%;background:#f3cf7a"></i></div>
+      <div class="esc"><span>0 longe</span><span>4 atenção</span><span>7 fundo</span><span>${c.out.length}</span></div></div>`;
   $("tab").innerHTML = `<tr><th></th><th>Sinal</th><th>Agora</th><th>Regra</th><th>Por que importa</th></tr>` + c.out.map(x =>
     `<tr><td class="st">${x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "…"}</td><td><b>${x.nome}</b></td>
       <td class="v ${x.st === 2 ? "ok" : x.st === 1 ? "meio" : "nao"}">${x.valor}<small>${x.detalhe}</small></td>

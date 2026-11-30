@@ -289,7 +289,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 10, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 11, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -307,7 +307,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 10, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 11, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -601,14 +601,32 @@ async function textoPreco(m, dados){
 }
 
 // ---------- painel de fundo (versão do bot) ----------
+// Hash Ribbons (mesma regra do site, fundo-calc.js): hashrate do BTC, média 30 dias vs 60 dias
+async function hashSerieB(){
+  try { const d = await (await fetch("https://mempool.space/api/v1/mining/hashrate/6m", {cf: {cacheTtl: 3600}})).json();
+    const s = (d.hashrates || []).map(x => [x.timestamp * 1000, x.avgHashrate / 1e18]).filter(x => x[1] > 0); if (s.length >= 60) return s; } catch (e) {}
+  const d = await (await fetch("https://api.blockchain.info/charts/hash-rate?timespan=200days&format=json", {cf: {cacheTtl: 3600}})).json();
+  const s = (d.values || []).map(x => [x.x * 1000, x.y / 1e6]).filter(x => x[1] > 0); if (s.length < 60) throw new Error("poucos dados"); return s;
+}
+function hashRibbonsB(serie){
+  const s = serie.slice().sort((a, b) => a[0] - b[0]), DIA = 864e5;
+  const media = (i, dias) => { const t0 = s[i][0] - dias * DIA; let soma = 0, n = 0; for (let j = i; j >= 0 && s[j][0] > t0; j--) { soma += s[j][1]; n++; } return soma / n; };
+  const ini = s.findIndex(x => x[0] >= s[0][0] + 60 * DIA); if (ini < 0) return null;
+  const r = []; for (let i = ini; i < s.length; i++) r.push({t: s[i][0], m30: media(i, 30), m60: media(i, 60)});
+  const u = r[r.length - 1], cap = u.m30 < u.m60;
+  let cruz = null; for (let i = r.length - 1; i > 0; i--) { const a = r[i - 1].m30 < r[i - 1].m60, b = r[i].m30 < r[i].m60; if (a !== b) { cruz = {t: r[i].t, paraCima: a && !b}; break; } }
+  const dias = cruz ? Math.round((u.t - cruz.t) / DIA) : null;
+  const st = !cap && cruz && cruz.paraCima && dias <= 30 ? 2 : cap ? 1 : 0;
+  return {st, valor: (st === 2 ? "fim da capitulação há " + dias + " dias" : cap ? "capitulação" + (cruz ? " há " + dias + " dias" : "") : "sem capitulação") + " (30d " + f2(u.m30, 0) + " vs 60d " + f2(u.m60, 0) + " EH/s)"};
+}
 async function calcFundo(m, comp = {}){
   const M = MOEDAS_BOT[m]; if (!M.cm) return null;
-  const [w1, d1, mv, fng, flx, fund, ctx] = await Promise.all([
+  const [w1, d1, mv, fng, flx, fund, ctx, hs] = await Promise.all([
     comp["w" + m] || pega(kraken(m, 10080)), comp["d" + m] || pega(kraken(m, 1440)),
     comp.mvrv || pega(fetch("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc,eth&metrics=CapMVRVCur&frequency=1d&page_size=40&start_time=" + new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10)).then(r => r.json())),
     comp.fng || pega(fetch("https://api.alternative.me/fng/?limit=7").then(r => r.json())),
     comp.flx || pega(fetch(URL_FLUXOS, {cf: {cacheTtl: 300}}).then(r => r.json())),
-    pega(fundingCEX(m)), pega(oiCEX(m))
+    pega(fundingCEX(m)), pega(oiCEX(m)), comp.hash || pega(hashSerieB())
   ]);
   const oi = ctx;
   const out = [], add = (nome, valor, st) => out.push({nome, valor, st});
@@ -646,6 +664,9 @@ async function calcFundo(m, comp = {}){
   const cx = flx && flx.cex ? flx.cex : [];
   if (cx.length) { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7 ?? 0), 0), s1 = cx.reduce((a, c) => a + (c.d1_mo ?? c.d1 ?? 0), 0); add("Moedas saindo das corretoras", usB(s7, true) + " em 7 dias", s7 < 0 ? 2 : s1 < 0 ? 1 : 0); }
   else add("Moedas saindo das corretoras", "sem dado", -1);
+  // 11 Hash Ribbons (mineradores do BTC; vale também para o ETH)
+  const hr = hs ? hashRibbonsB(hs) : null;
+  if (hr) add("Mineradores saindo da capitulação (Hash Ribbons)", hr.valor, hr.st); else add("Mineradores saindo da capitulação (Hash Ribbons)", "sem dado", -1);
   return {out, n: out.filter(x => x.st === 2).length, meio: out.filter(x => x.st === 1).length, preco: p};
 }
 // alavancagem: guarda 1 foto por dia do OI da Hyperliquid (em moedas) e compara com o pico de 30 dias
@@ -660,7 +681,7 @@ function aplicarOI(f, m, bot){
 }
 const faixaFundo = n => n >= 7 ? "sinais fortes de fundo" : n >= 4 ? "zona de atenção" : "longe de um fundo";
 function textoFundo(m, f){
-  return `🎯 Painel de fundo ${m}: ${f.n}/10 ✅${f.meio ? " (+" + f.meio + " ⚠️)" : ""} — ${faixaFundo(f.n)}\n` +
+  return `🎯 Painel de fundo ${m}: ${f.n}/${f.out.length} ✅${f.meio ? " (+" + f.meio + " ⚠️)" : ""} — ${faixaFundo(f.n)}\n` +
     f.out.map(x => `${x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "…"} ${x.nome}: ${x.valor}`).join("\n") +
     (f.out.some(x => x.st === -1) ? `\n\n(… = fonte fora do ar agora; tente de novo em alguns minutos.)` : "") +
     `\n\nFontes do bot: preço spot da Kraken (reserva: OKX); funding e OI da corretora indicada em cada linha. Diferenças pequenas para o site são normais.`;
@@ -943,7 +964,7 @@ async function automaticosBot(env, b, agoraS){
           const f = await calcFundo(m, {["d" + m]: Promise.resolve(d1), ["w" + m]: Promise.resolve(w1), flx, fng, ctx});
           if (f) { aplicarOI(f, m, bot); if (!f.out.some(x => x.st === -1 && !x.nome.startsWith("Alavancagem"))) { bot.fundo = bot.fundo || {}; bot.fundo[m] = f.n; } }
           if (d1) { const c = d1.map(k => k.c), pp = c[c.length - 1], r = rsiB(c);
-            L.push("", `${m}: ${P(pp)} (24h ${pcB((pp / c[c.length - 2] - 1) * 100)}, 7d ${pcB((pp / c[c.length - 8] - 1) * 100)}) · IFR diário ${f2(r, 0)}` + (f ? `\n🎯 Fundo ${f.n}/10 ✅ — ${faixaFundo(f.n)}` : "")); }
+            L.push("", `${m}: ${P(pp)} (24h ${pcB((pp / c[c.length - 2] - 1) * 100)}, 7d ${pcB((pp / c[c.length - 8] - 1) * 100)}) · IFR diário ${f2(r, 0)}` + (f ? `\n🎯 Fundo ${f.n}/${f.out.length} ✅ — ${faixaFundo(f.n)}` : "")); }
         }
         const x = await ctx; if (x) L.push("", `Funding (8h): BTC ${f2(+x.BTC.funding * 800, 4)}% · ETH ${f2(+x.ETH.funding * 800, 4)}%`);
         const fg = await fng; if (fg && fg.data) L.push(`Medo e Ganância: ${fg.data[0].value}/100 (${fg.data[0].value_classification})`);
@@ -977,7 +998,7 @@ async function automaticosBot(env, b, agoraS){
           const f = await calcFundo(m, {flx, fng, ctx}); if (!f) continue; aplicarOI(f, m, bot);
           if (f.out.some(x => x.st === -1 && !x.nome.startsWith("Alavancagem"))) continue;   // fonte fora do ar: não compara (evita aviso falso)
           const ant = bot.fundo[m], fx = n => n >= 7 ? 2 : n >= 4 ? 1 : 0;
-          if (ant != null && fx(ant) !== fx(f.n)) { await paraTodos(`🎯 Painel de fundo ${m} mudou: ${ant}/10 → ${f.n}/10 ✅ — agora "${faixaFundo(f.n)}".\n\n` + textoFundo(m, f), atalhos(m)); feitos.push("fundo " + m); }
+          if (ant != null && fx(ant) !== fx(f.n)) { await paraTodos(`🎯 Painel de fundo ${m} mudou: ${ant} → ${f.n}/${f.out.length} ✅ — agora "${faixaFundo(f.n)}".\n\n` + textoFundo(m, f), atalhos(m)); feitos.push("fundo " + m); }
           if (ant !== f.n) { bot.fundo[m] = f.n; mudou = true; }
         }
       } catch (e) { console.log("fundo", e.message); }
@@ -1164,7 +1185,7 @@ async function textoSemana(bot, bu, agoraS){
     const ant = (bot.fundoSem || {})[m];
     L.push("", `${m}: ${P(fe)} · semana ${pcB((fe / ab - 1) * 100)}` + (sem.length ? ` · máx ${P(Math.max(...sem.map(k => k.h)))} / mín ${P(Math.min(...sem.map(k => k.l)))}` : ""));
     if (w1 && w1.length >= 200) { const ms = smaB(w1.map(k => k.c), 200); L.push(`Média de 200 semanas: ${P(ms)} (preço ${pcB((fe / ms - 1) * 100)}) · IFR semanal ${f2(rsiB(w1.map(k => k.c)), 1)}`); }
-    if (f) { L.push(`🎯 Fundo ${f.n}/10${ant != null ? ` (semana passada ${ant}/10)` : ""} — ${faixaFundo(f.n)}`); bot.fundoSem = bot.fundoSem || {}; bot.fundoSem[m] = f.n; }
+    if (f) { L.push(`🎯 Fundo ${f.n}/${f.out.length}${ant != null ? ` (semana passada ${ant})` : ""} — ${faixaFundo(f.n)}`); bot.fundoSem = bot.fundoSem || {}; bot.fundoSem[m] = f.n; }
   }
   const fl = await flx;
   if (fl) {
@@ -1301,7 +1322,7 @@ const AJUDA_CONVIDADO = `🤖 LiqMap — bem-vindo! (troque BTC por ETH, SOL, XR
 
 💰 /precoBTC — preço, tendência e derivativos
 📈 /graficoBTC 4h — gráfico em imagem (1h, 4h, diário, semanal)
-🎯 /fundoBTC — Painel de fundo (BTC ou ETH): 10 sinais de fundo de ciclo
+🎯 /fundoBTC — Painel de fundo (BTC ou ETH): 11 sinais de fundo de ciclo
 📋 /relatorioBTC — relatório completo em texto
 💥 /liq — liquidações 1h/4h/24h · /mapaBTC — zonas de liquidação
 📰 /noticias — manchetes das últimas 24h

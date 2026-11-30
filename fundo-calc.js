@@ -17,17 +17,44 @@ function ema(a, n){ const k = 2 / (n + 1), out = []; let e = null, s = 0; a.forE
 function macdHist(c){ const r = ema(c, 12), l = ema(c, 26), m = c.map((_, i) => r[i] != null && l[i] != null ? r[i] - l[i] : null).filter(x => x != null);
   const s = ema(m, 9); return m.map((x, i) => s[i] == null ? null : x - s[i]).filter(x => x != null).map((h, i, arr) => ({h, m: m[m.length - arr.length + i]})); }
 
+// Hash Ribbons: média de 30 dias do hashrate do BTC contra a de 60 dias (por tempo, não por número de pontos).
+// 30d < 60d = mineradores desligando máquinas (capitulação); 30d voltando acima = fim da capitulação.
+async function hashSerie(){
+  try { const d = await json("https://mempool.space/api/v1/mining/hashrate/6m");
+    const s = (d.hashrates || []).map(x => [x.timestamp * 1000, x.avgHashrate / 1e18]).filter(x => x[1] > 0);
+    if (s.length >= 60) return {s, fonte: "mempool.space"}; } catch (e) {}
+  const d = await json("https://api.blockchain.info/charts/hash-rate?timespan=200days&format=json&cors=true");
+  const s = (d.values || []).map(x => [x.x * 1000, x.y / 1e6]).filter(x => x[1] > 0);
+  if (s.length < 60) throw new Error("hashrate com poucos dados"); return {s, fonte: "blockchain.com"};
+}
+function hashRibbons(serie){
+  const s = serie.slice().sort((a, b) => a[0] - b[0]), DIA = 864e5;
+  const media = (i, dias) => { const t0 = s[i][0] - dias * DIA; let soma = 0, n = 0; for (let j = i; j >= 0 && s[j][0] > t0; j--) { soma += s[j][1]; n++; } return soma / n; };
+  const ini = s.findIndex(x => x[0] >= s[0][0] + 60 * DIA); if (ini < 0) return null;
+  const r = []; for (let i = ini; i < s.length; i++) r.push({t: s[i][0], m30: media(i, 30), m60: media(i, 60)});
+  const u = r[r.length - 1], cap = u.m30 < u.m60;
+  let cruz = null; for (let i = r.length - 1; i > 0; i--) { const a = r[i - 1].m30 < r[i - 1].m60, b = r[i].m30 < r[i].m60; if (a !== b) { cruz = {t: r[i].t, paraCima: a && !b}; break; } }
+  const dias = cruz ? Math.round((u.t - cruz.t) / DIA) : null, diasHist = Math.round((u.t - r[0].t) / DIA);
+  // ✅ saiu da capitulação nos últimos 30 dias · ⚠️ em capitulação · ✖ sem capitulação
+  const st = !cap && cruz && cruz.paraCima && dias <= 30 ? 2 : cap ? 1 : 0;
+  const valor = st === 2 ? "fim da capitulação há " + dias + " dia" + (dias === 1 ? "" : "s")
+    : cap ? "mineradores em capitulação " + (cruz ? "há " + dias + " dia" + (dias === 1 ? "" : "s") : "há mais de " + diasHist + " dias")
+    : "sem capitulação" + (cruz && cruz.paraCima ? " (saiu há " + dias + " dias)" : "");
+  return {st, valor, m30: u.m30, m60: u.m60, dif: (u.m30 / u.m60 - 1) * 100};
+}
+
 // cada critério devolve {nome, valor, detalhe, regra, st: 2 (✅) | 1 (⚠️) | 0 (✖), porque}
 async function calcular(s){
   const M = MOEDAS[s];
-  const [kd, kw, fund, oi, fng, flx, mvrv] = await Promise.all([
+  const [kd, kw, fund, oi, fng, flx, mvrv, hash] = await Promise.all([
     json("https://data-api.binance.vision/api/v3/klines?symbol=" + s + "&interval=1d&limit=400").catch(e => e),
     json("https://data-api.binance.vision/api/v3/klines?symbol=" + s + "&interval=1w&limit=500").catch(e => e),
     json("https://fapi.binance.com/fapi/v1/fundingRate?symbol=" + s + "&limit=9").catch(e => e),
     json("https://fapi.binance.com/futures/data/openInterestHist?symbol=" + s + "&period=1d&limit=30").catch(e => e),
     json("https://api.alternative.me/fng/?limit=7").catch(e => e),
     json("fluxos.json?t=" + Math.floor(Date.now() / 6e5)).catch(e => e),
-    json("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?" + new URLSearchParams({assets: M.cm, metrics: "CapMVRVCur", frequency: "1d", start_time: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), page_size: 100})).catch(e => e)
+    json("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?" + new URLSearchParams({assets: M.cm, metrics: "CapMVRVCur", frequency: "1d", start_time: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), page_size: 100})).catch(e => e),
+    hashSerie().catch(e => e)
   ]);
   const erro = x => x instanceof Error;
   const out = [];
@@ -115,9 +142,17 @@ async function calcular(s){
       add({nome, valor: usd(s7) + " em 7 dias", detalhe: cx.length + " maiores corretoras, " + (temDiv ? "só moedas · stablecoins à parte: " + usd(st7) : "todas as moedas") + " · 24h: " + usd(s1),
            regra: "✅ saída de moedas em 7 dias · ⚠️ saída só nas últimas 24h", st: s7 < 0 ? 2 : s1 < 0 ? 1 : 0, porque}); } }
 
+  // 11. Hash Ribbons (mineradores do BTC)
+  { const nome = "Mineradores saindo da capitulação (Hash Ribbons)", porque = (s === "BTCUSDT" ? "" : "O ETH não tem mineração: vale o sinal do BTC, que puxa o mercado. ")
+      + "Quando o BTC fica abaixo do custo de produção, mineradores desligam máquinas e vendem reservas (capitulação: média de 30 dias do hashrate abaixo da de 60). A volta da média de 30 dias para cima marca o fim dessa venda forçada e foi um dos sinais de compra mais confiáveis do BTC.";
+    const h = erro(hash) ? null : hashRibbons(hash.s);
+    if (!h) falta(nome, porque, erro(hash) ? hash : null);
+    else add({nome, valor: h.valor, detalhe: "hashrate do BTC, média 30 dias " + num(h.m30, 0) + " EH/s · 60 dias " + num(h.m60, 0) + " EH/s (" + pct(h.dif) + ") · " + hash.fonte,
+              regra: "✅ média de 30 dias voltou acima da de 60 nos últimos 30 dias · ⚠️ capitulação em curso", st: h.st, porque}); }
+
   return {out, preco};
 }
 
 
-window.FundoCalc = {MOEDAS, calcular, pr, pct, usd, num};
+window.FundoCalc = {MOEDAS, calcular, pr, pct, usd, num, hashRibbons};
 })();
