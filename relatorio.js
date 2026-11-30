@@ -103,8 +103,28 @@ function secaoConferencia(sf, x){
   return L;
 }
 
+// Último relatório de cada moeda guardado também no Gist de sincronização (arquivo próprio), para a seção 6c
+// comparar com o relatório anterior mesmo quando ele foi gerado em outro aparelho (celular x PC).
+const REL_ARQ = "liqmap-relatorio.json";
+function relSyncCfg(){ try { const c = JSON.parse(localStorage.getItem("liqmapSyncCfg") || "null"); return c && c.token && c.gist ? c : null; } catch (e) { return null; } }
+async function relGist(c, op = {}){
+  const r = await fetch("https://api.github.com/gists/" + c.gist, Object.assign({}, op, {headers: {"Authorization": "Bearer " + c.token, "Accept": "application/vnd.github+json", "Content-Type": "application/json"}}));
+  if (!r.ok) throw new Error("GitHub " + r.status); return r.json();
+}
+async function lerUltNuvem(){
+  const c = relSyncCfg(); if (!c) return null;
+  try {
+    const g = await Promise.race([relGist(c), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 6000))]);
+    const f = g.files && g.files[REL_ARQ]; if (!f) return {};
+    const txt = f.truncated && f.raw_url ? await (await fetch(f.raw_url)).text() : f.content;
+    const m = JSON.parse(txt || "{}"); return m && typeof m === "object" ? m : {};
+  } catch (e) { return null; }
+}
+function salvarUltNuvem(mapa){ const c = relSyncCfg(); if (c) relGist(c, {method: "PATCH", body: JSON.stringify({files: {[REL_ARQ]: {content: JSON.stringify(mapa)}}})}).catch(() => {}); }
+
 async function gerar(){
   const s = cfg.simbolo, base = s.replace("USDT", ""), agora = Date.now();
+  const nuvemP = lerUltNuvem();   // em paralelo com o resto dos dados
   const sfP = segundaFonte(base).catch(e => ({erro: e.message}));
   const fapi = "https://fapi.binance.com", spot = "https://data-api.binance.vision";
   const [m1, oi5, oiD] = await Promise.all([
@@ -218,8 +238,11 @@ async function gerar(){
   // 6c. o que mudou desde o último relatório desta moeda
   const agoraSnap = {t: agora, preco, funding: prem ? +prem.lastFundingRate * 100 : null, alav: pctlAlav, top: lsT && lsT[0] ? +lsT[0].longAccount * 100 : null,
     contas: lsC && lsC[0] ? +lsC[0].longAccount * 100 : null, oiUsd: oiQ && mk ? oiQ * mk : null, ag1h: statusDe["1h"] || null};
+  const nuvem = await nuvemP;
   try {
-    const ant = JSON.parse(localStorage.getItem("liqmap-rel-ult-" + s) || "null");
+    let loc = null; try { loc = JSON.parse(localStorage.getItem("liqmap-rel-ult-" + s) || "null"); } catch (e) {}
+    // usa o relatório mais recente entre este aparelho e a nuvem
+    const ant = [loc, nuvem && nuvem[s]].filter(x => x && x.t).sort((a, b) => b.t - a.t)[0] || null;
     if (ant && agora - ant.t > 3 * 6e4 && agora - ant.t < 7 * DIA) {
       const hh = new Date(ant.t).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
       L.push(`6c) O QUE MUDOU DESDE O ÚLTIMO RELATÓRIO (${hh} → agora)`);
@@ -235,6 +258,7 @@ async function gerar(){
     }
     localStorage.setItem("liqmap-rel-ult-" + s, JSON.stringify(agoraSnap));
   } catch (e) {}
+  if (nuvem) { nuvem[s] = agoraSnap; salvarUltNuvem(nuvem); }
 
   // 7. fluxo de dinheiro (ETFs, stablecoins e corretoras; os futuros estão na seção 5)
   const flx = await ok(J("fluxos.json?t=" + Math.floor(Date.now() / 6e5)));
