@@ -156,6 +156,18 @@ section[hidden]{display:none}
     <b>Saída alinhada</b>: futuros e spot vendendo juntos (pressão vendedora real). <b>Entrada alinhada</b>: os dois comprando. <b>Spot absorvendo</b>: futuros vendem, mas o spot compra (alguém acumulando de verdade). <b>Futuros puxando</b>: os futuros compram e o spot vende (movimento apoiado só em alavancagem, mais frágil). A variação compara com o período anterior de mesmo tamanho.</p>
   </section>
 
+  <section id="sec-baleias" hidden>
+    <div class="cards" id="blCards"><div class="carreg">carregando…</div></div>
+    <h3>Delta baleias − varejo, a cada 4 horas (30 dias)</h3>
+    <div class="graf"><canvas id="cvBal"></canvas><span class="rot"><b style="color:#2962ff">— Delta (p.p.)</b> &nbsp; <b style="color:#9598a1">— Preço</b></span></div>
+    <h3>Por corretora</h3>
+    <div class="rolar"><table id="blTab"></table></div>
+    <p class="nota"><b>Baleias</b> = top traders da corretora, medidos pelo tamanho da posição. <b>Varejo</b> = todas as contas. <b>Delta</b> = % comprado das baleias − % comprado do varejo, em pontos percentuais: negativo quer dizer varejo mais comprado que as baleias.
+    O percentil compara o delta de agora com os últimos 30 dias: perto de 0% ou de 100% é extremo e costuma funcionar como sinal contrário (varejo muito comprado antecede varreduras para baixo; baleias muito compradas antecedem altas forçadas). No meio da faixa diz pouco.
+    Média ponderada pelo open interest de Binance e Gate (as únicas que publicam as duas medidas para sites). Bybit e Bitget publicam só o varejo; a OKX bloqueia esses dados para navegadores.
+    <b>Hyperliquid</b>: posições reais das maiores carteiras do ranking (acima de US$ 1 mi), somadas — são as "baleias de verdade" do futuro, mas uma amostra. ETFs e grandes compradores do spot não aparecem aqui (veja a página Fluxos).</p>
+  </section>
+
   <section id="sec-hl" hidden>
     <h3>Hyperliquid agora</h3>
     <div class="cards" id="hlCards"><div class="carreg">carregando…</div></div>
@@ -165,6 +177,7 @@ section[hidden]{display:none}
     O mapa de liquidação da Hyperliquid que a CoinGlass mostra depende de varrer as posições de todos os endereços, o que não dá para fazer de dentro de um site.</p>
   </section>
 </main>
+<script src="baleias.js?v=1"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -422,7 +435,7 @@ ouvirLiqs();
 <script>
 "use strict";
 // ================= abas extras: dados-chave, open interest, fluxo, Hyperliquid =================
-const SUBABAS = [["periodo", "Por período"], ["chave", "Dados-chave"], ["oi", "Open interest"], ["fluxo", "Fluxo futuros × spot"], ["hl", "Hyperliquid"]];
+const SUBABAS = [["periodo", "Por período"], ["chave", "Dados-chave"], ["oi", "Open interest"], ["fluxo", "Fluxo futuros × spot"], ["baleias", "Baleias × varejo"], ["hl", "Hyperliquid"]];
 if (!SUBABAS.some(a => a[0] === pref.sub)) pref.sub = "periodo";
 const MAPA = {
   BTCUSDT: {base: "BTC", okx: "BTC-USDT", gate: "BTC_USDT", hl: "BTC", deribit: "BTC", dapi: "BTCUSD_PERP", ct: 100, usdc: "BTCUSDC"},
@@ -865,6 +878,36 @@ async function montarHL(){
   } catch (e) { $("hlCards").replaceChildren(el("div", {class: "erro"}, "Hyperliquid sem resposta.")); }
 }
 
+// ---------- aba baleias × varejo (cálculo em baleias.js) ----------
+async function montarBaleias(){
+  const s = pref.simbolo, base = MAPA[s] && MAPA[s].base || s.replace("USDT", "");
+  if (DEMO) throw new Error("indisponível no modo de teste");
+  const pp = x => x == null ? "—" : (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(1).replace(".", ",") + " p.p.";
+  const card = (tt, v, s2, cl) => el("div", {class: "card"}, el("div", {class: "t"}, tt), el("div", {class: "v " + (cl || "")}, v), s2 ? el("div", {class: "s"}, s2) : null);
+  const b = await emCache("bal" + s, 60000, () => window.Baleias.corretoras(s));
+  if (s !== pref.simbolo) return;
+  const cards = [];
+  if (b.media) {
+    cards.push(card("Delta baleias − varejo", pp(b.media.delta), "baleias " + Math.round(b.media.baleias) + "% · varejo " + Math.round(b.media.varejo) + "% comprados", cls(b.media.delta)));
+    cards.push(card("Percentil 30 dias", b.pctl == null ? "—" : Math.round(b.pctl) + "%", window.Baleias.leitura(b.pctl), b.pctl == null ? "" : b.pctl <= 15 ? "down" : b.pctl >= 85 ? "up" : ""));
+  } else cards.push(el("div", {class: "erro"}, "Binance e Gate sem resposta agora."));
+  cards.push(el("div", {class: "card", id: "blHL"}, el("div", {class: "t"}, "Baleias da Hyperliquid"), el("div", {class: "v"}, "carregando…")));
+  $("blCards").replaceChildren(...cards);
+  desenharLinhas($("cvBal"), b.hist.map(x => ({t: x.t, a: x.d, b: x.p})), x => (x > 0 ? "+" : "") + x.toFixed(1).replace(".", ","));
+  const linhas = Object.entries(b.ex).map(([n, e]) => el("tr", {}, el("td", {}, el("b", {style: "color:" + (CORES_EX[n] || "#000")}, "■ "), n),
+    el("td", {}, Math.round(e.baleias) + "%"), el("td", {}, Math.round(e.varejo) + "%"), el("td", {class: cls(e.delta)}, pp(e.delta)), el("td", {}, e.oiUsd ? usd(e.oiUsd) : "—")))
+    .concat(Object.entries(b.so).filter(([, v]) => v != null).map(([n, v]) => el("tr", {}, el("td", {}, el("b", {style: "color:" + (CORES_EX[n] || "#000")}, "■ "), n),
+      el("td", {class: "k"}, "não publica"), el("td", {}, Math.round(v) + "%"), el("td", {class: "k"}, "—"), el("td", {class: "k"}, "—"))));
+  $("blTab").replaceChildren(el("tr", {}, el("th", {}, "Corretora"), el("th", {}, "Baleias compradas"), el("th", {}, "Varejo comprado"), el("th", {}, "Delta"), el("th", {}, "Open interest")), ...linhas);
+  if (!["BTC", "ETH", "SOL", "XRP"].includes(base)) { $("blHL").replaceChildren(el("div", {class: "t"}, "Baleias da Hyperliquid"), el("div", {class: "v k"}, "—")); return; }
+  try {
+    const h = await window.Baleias.hyperliquid(base); if (s !== pref.simbolo) return;
+    $("blHL").replaceChildren(el("div", {class: "t"}, "Baleias da Hyperliquid (" + h.lidas + " maiores carteiras)"),
+      el("div", {class: "v " + cls(h.liquido)}, (h.liquido >= 0 ? "compradas " : "vendidas ") + usd(Math.abs(h.liquido))),
+      el("div", {class: "s"}, "long " + usd(h.longUsd) + " (" + h.nL + ") · short " + usd(h.shortUsd) + " (" + h.nS + ")"));
+  } catch (e) { $("blHL").replaceChildren(el("div", {class: "t"}, "Baleias da Hyperliquid"), el("div", {class: "v k"}, "sem resposta agora")); }
+}
+
 // ---------- controle das abas ----------
 async function rodar(f){ try { await f(); } catch (e) { console.warn(e); const sec = document.querySelector("section:not([hidden])"); if (sec && !sec.querySelector(".erro")) sec.prepend(el("div", {class: "erro"}, "Falha ao carregar: " + e.message)); } }
 function montarExtra(){
@@ -879,10 +922,11 @@ function atualizarExtra(){
   if (pref.sub === "chave") rodar(montarChave);
   else if (pref.sub === "oi") rodar(montarOI);
   else if (pref.sub === "fluxo") rodar(montarFluxo);
+  else if (pref.sub === "baleias") rodar(montarBaleias);
   else if (pref.sub === "hl") rodar(montarHL);
 }
 ouvirHL();
-addEventListener("resize", () => { if (pref.sub === "oi" || pref.sub === "fluxo") atualizarExtra(); });
+addEventListener("resize", () => { if (pref.sub === "oi" || pref.sub === "fluxo" || pref.sub === "baleias") atualizarExtra(); });
 montar();
 </script>
 </body>

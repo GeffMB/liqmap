@@ -132,6 +132,11 @@ async function gerar(){
     ok(J(`${fapi}/futures/data/openInterestHist?symbol=${s}&period=5m&limit=300`)),
     ok(J(`${fapi}/futures/data/openInterestHist?symbol=${s}&period=1d&limit=30`))
   ]);
+  // baleias × varejo (arquivo baleias.js, carregado sob demanda), em paralelo com o resto
+  const carregaBal = new Promise((res, rej) => { if (window.Baleias) return res(window.Baleias);
+    const sc = document.createElement("script"); sc.src = "baleias.js?v=1"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
+  const balP = ok(carregaBal.then(B => B.corretoras(s)));
+  const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregaBal.then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 15000))]))) : Promise.resolve(null);
   const [h1, h4, d1, w1, prem, fund, oiAg, oiH, lsC, lsT, tk, spotP, fundo] = await Promise.all([
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1h&limit=500`)), ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=4h&limit=500`)),
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1d&limit=500`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1w&limit=500`)),
@@ -208,6 +213,19 @@ async function gerar(){
   if (oiAg && mk) { const q = +oiAg.openInterest; let v24 = null; if (oiH && oiH.length) v24 = (q / +oiH[0].sumOpenInterest - 1) * 100;
     L.push(`- Open interest: ${us(q * mk)} (${f2(q, 0)} ${base}) · variação 24h em moedas ${pc(v24, 2)}`); }
   if (lsC && lsC[0]) L.push(`- Long/short de contas: ${f2(+lsC[0].longShortRatio, 2)} (${Math.round(+lsC[0].longAccount * 100)}% das contas compradas)` + (lsT && lsT[0] ? ` · top traders (posições): ${f2(+lsT[0].longShortRatio, 2)}` : ""));
+  { // baleias × varejo
+    const [bal, hl] = await Promise.all([balP, hlP]);
+    const pp = x => (x > 0 ? "+" : x < 0 ? "−" : "") + f2(Math.abs(x), 1) + " p.p.";
+    if (bal && bal.media) {
+      const nomes = Object.keys(bal.ex);
+      L.push(`- Baleias × varejo (${nomes.join(" + ")}${nomes.length > 1 ? ", ponderado pelo open interest" : ""}): baleias ${Math.round(bal.media.baleias)}% compradas · varejo ${Math.round(bal.media.varejo)}% → delta ${pp(bal.media.delta)}`
+        + (bal.pctl != null ? ` · percentil 30 dias ${Math.round(bal.pctl)}% → ${window.Baleias.leitura(bal.pctl)}` : ""));
+      const por = nomes.map(n => `${n} ${pp(bal.ex[n].delta)}`).concat(Object.entries(bal.so).filter(([, v]) => v != null).map(([n, v]) => `varejo ${n} ${Math.round(v)}% comprado`));
+      if (por.length > 1) L.push("  Por corretora: " + por.join(" · "));
+    }
+    if (hl && hl.longUsd + hl.shortUsd > 0) L.push(`- Baleias da Hyperliquid (${hl.lidas} maiores carteiras, acima de US$ 1 mi): compradas ${us(hl.longUsd)} (${hl.nL}) · vendidas ${us(hl.shortUsd)} (${hl.nS}) → líquido ${us(hl.liquido, true)} (${hl.liquido >= 0 ? "baleias compradas" : "baleias vendidas"})`);
+    else if (hl) L.push(`- Baleias da Hyperliquid (${hl.lidas} maiores carteiras): nenhuma com posição em ${base} agora`);
+  }
   L.push("");
 
   // 6b. futuros por período (mesma lógica da página Futuros) e alavancagem
