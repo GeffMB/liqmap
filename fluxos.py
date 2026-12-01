@@ -194,7 +194,16 @@ def etf(url):
                      "total": vals.get("Total")})
     if not dias:
         raise ValueError("tabela não encontrada")
-    return {"fundos": [c for c in cab[1:] if c and c != "Total"], "dias": dias[-400:]}
+    # pregão mais recente ainda incompleto: a Farside publica fundo por fundo ao longo da noite, e os pequenos
+    # (ex.: MSBT) costumam sair antes dos grandes. Sem os principais, o total engana (ex.: "+$5 mi" com o IBIT
+    # ainda por vir). Esse dia fica de fora de "dias" até os principais aparecerem, guardado em "parcial".
+    principais = [k for k in ("IBIT", "FBTC", "ETHA", "FETH") if k in cab]
+    parcial = None
+    if dias and principais:
+        faltam = [k for k in principais if k not in dias[-1]["fundos"]]
+        if faltam:
+            parcial = dict(dias.pop(), faltam=faltam)
+    return {"fundos": [c for c in cab[1:] if c and c != "Total"], "dias": dias[-400:], "parcial": parcial}
 
 
 # ---------- stablecoins (DefiLlama, gratuito) ----------
