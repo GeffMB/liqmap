@@ -84,6 +84,15 @@ td.nome small{color:var(--sub);font-weight:400}
   <div class="grafico" id="grafEtf"><canvas id="cvEtf"></canvas><div class="dica" id="dicaEtf"></div></div>
   <div class="tabela" style="margin-top:12px"><table id="tabEtf"></table></div>
 
+  <h2>Demanda aparente do Bitcoin <small id="demInfo">compras que absorvem a oferta · moedas novas − variação do estoque parado há 1 ano ou mais</small>
+    <span class="abas" id="abaDem"><button data-v="3a" class="on">3 anos</button><button data-v="1a">1 ano</button><button data-v="6m">6 meses</button></span></h2>
+  <div class="cards" id="cardsDem"></div>
+  <div class="grafico" id="grafDem" style="height:320px"><canvas id="cvDem"></canvas><div class="dica" id="dicaDem"></div></div>
+  <p class="nota"><b>Como ler:</b> <span style="color:#5b6bbf">área azul</span> = demanda aparente de 1 ano (linha fina = média de 90 dias); barras <span class="up">verdes</span>/<span class="down">vermelhas</span> = demanda de 30 dias; linha cinza = preço (escala da direita).
+    Positiva = holders antigos vendendo e o mercado absorvendo (fase de alta). Negativa = moedas ficando paradas e pouca compra nova (fase de baixa).
+    Historicamente, a <b>volta do valor de 30 dias para o verde</b>, com o de 1 ano ainda negativo, aparece perto de fundos; o de 1 ano muito positivo e virando para baixo aparece perto de topos.
+    Mesmo conceito do gráfico “Apparent Demand Growth” da CryptoQuant, calculado com dados gratuitos (BGeometrics: oferta por idade das moedas; CoinMetrics: emissão e preço), últimos ~4 anos, atualizado 1 vez por dia. Os valores podem diferir um pouco dos da CryptoQuant.</p>
+
   <h2>Corretoras (CEX) — reservas e fluxo líquido <small>prova de reservas pública · variação da quantidade de moedas × preço atual</small></h2>
   <div class="tabela"><table id="tabCex"></table></div>
 
@@ -251,7 +260,56 @@ $("grafEtf").addEventListener("pointermove", ev => {
 });
 $("grafEtf").addEventListener("pointerleave", () => { $("dicaEtf").style.display = "none"; });
 $("abaEtf").addEventListener("click", ev => { const b = ev.target.closest("button"); if (!b) return; abaEtf = b.dataset.v; for (const x of $("abaEtf").children) x.classList.toggle("on", x === b); if (D) desenharEtf(); });
-window.addEventListener("resize", () => { if (D) desenharEtf(); });
+window.addEventListener("resize", () => { if (D) desenharEtf(); if (DEM) desenharDem(); });
+
+// ---------- demanda aparente do Bitcoin ----------
+let DEM = null, demJan = "3a";
+const btcN = (x, sinal) => x == null || !isFinite(x) ? "—" : (x < 0 ? "−" : sinal && x > 0 ? "+" : "") + (Math.abs(x) >= 1e6 ? (Math.abs(x) / 1e6).toFixed(2).replace(".", ",") + " mi" : Math.round(Math.abs(x) / 1e3) + " mil") + " BTC";
+async function carregarDem(){
+  try { const r = await fetch("demanda.json?v=" + Math.floor(Date.now() / 36e5), {cache: "no-store"}); if (!r.ok) throw 0; DEM = await r.json(); }
+  catch (e) { $("cardsDem").innerHTML = '<div class="card"><div class="k">Demanda aparente</div><div class="linha"><span>dados ainda não gerados</span></div></div>'; return; }
+  const s = DEM.serie, u = s[s.length - 1], m30 = s[Math.max(0, s.length - 31)];
+  const vira = (() => { for (let i = s.length - 1; i > 0; i--) if (Math.sign(s[i][1]) !== Math.sign(s[i - 1][1])) return s[i][0]; return null; })();
+  const card = (k, v, extra) => `<div class="card"><div class="k">${k}</div><div class="v ${cls(v)}" style="font-size:20px;font-weight:600">${btcN(v, true)}</div>${extra ? `<div class="linha"><span>${extra}</span></div>` : ""}</div>`;
+  $("cardsDem").innerHTML = card("30 dias", u[1], vira ? `${u[1] >= 0 ? "positiva" : "negativa"} desde ${vira.split("-").reverse().join("/")}` : "") +
+    card("1 ano", u[2], `há 30 dias: ${btcN(m30[2], true)}`) + card("1 ano — média de 90 dias", u[4], u[2] != null && u[4] != null ? (u[2] > u[4] ? "acima da média (melhorando)" : "abaixo da média (piorando)") : "");
+  $("demInfo").textContent = `atualizado em ${new Date(DEM.atualizado * 1000).toLocaleDateString("pt-BR")} · moedas novas − variação do estoque parado há 1 ano+`;
+  desenharDem();
+}
+function desenharDem(){
+  const cv = $("cvDem"), box = $("grafDem"), dpr = window.devicePixelRatio || 1, W = box.clientWidth - 20, H = box.clientHeight - 20;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const n = {"3a": 1100, "1a": 365, "6m": 182}[demJan], s = DEM.serie.slice(-n);
+  const esq = 8, dir = 64, topo = 8, base = 22, w = W - esq - dir, h = H - topo - base;
+  const vals = s.flatMap(x => [x[1], x[2], x[4]]).filter(v => v != null), lim = Math.max(...vals.map(Math.abs)) * 1.08 || 1;
+  const y = v => topo + h / 2 - v / lim * h / 2, x = i => esq + (i + 0.5) / s.length * w;
+  const pr = s.map(r => r[3]).filter(v => v > 0), pmin = Math.min(...pr) * 0.97, pmax = Math.max(...pr) * 1.03;
+  const yp = p => topo + h - (Math.log(p) - Math.log(pmin)) / (Math.log(pmax) - Math.log(pmin)) * h;
+  // grade e eixo (BTC)
+  g.font = "11px -apple-system,Segoe UI,sans-serif"; g.fillStyle = "#787b86"; g.strokeStyle = "#eef0f4"; g.lineWidth = 1;
+  for (const v of [-lim * 0.75, -lim * 0.375, 0, lim * 0.375, lim * 0.75]) { g.beginPath(); g.moveTo(esq, y(v)); g.lineTo(esq + w, y(v)); g.strokeStyle = v === 0 ? "#c9ccd6" : "#eef0f4"; g.stroke();
+    g.fillText(v === 0 ? "0" : btcN(v).replace(" BTC", ""), esq + w + 6, y(v) + 4); }
+  // área de 1 ano
+  g.beginPath(); let ini = true; s.forEach((r, i) => { if (r[2] == null) return; if (ini) { g.moveTo(x(i), y(0)); ini = false; } g.lineTo(x(i), y(r[2])); });
+  const ult = s.length - 1; g.lineTo(x(ult), y(0)); g.closePath(); g.fillStyle = "rgba(91,107,191,.45)"; g.fill();
+  g.beginPath(); ini = true; s.forEach((r, i) => { if (r[2] == null) return; ini ? g.moveTo(x(i), y(r[2])) : g.lineTo(x(i), y(r[2])); ini = false; }); g.strokeStyle = "#5b6bbf"; g.lineWidth = 1.2; g.stroke();
+  // média de 90 dias
+  g.beginPath(); ini = true; s.forEach((r, i) => { if (r[4] == null) return; ini ? g.moveTo(x(i), y(r[4])) : g.lineTo(x(i), y(r[4])); ini = false; }); g.strokeStyle = "#2a2e39"; g.lineWidth = 1; g.setLineDash([3, 3]); g.stroke(); g.setLineDash([]);
+  // barras de 30 dias
+  const bw = Math.max(1, w / s.length);
+  s.forEach((r, i) => { g.fillStyle = r[1] >= 0 ? "rgba(8,153,129,.85)" : "rgba(242,54,69,.85)"; const a = y(0), b = y(r[1]); g.fillRect(x(i) - bw / 2, Math.min(a, b), bw, Math.abs(b - a) || 1); });
+  // preço (log, escala própria)
+  g.beginPath(); s.forEach((r, i) => { if (!(r[3] > 0)) return; i ? g.lineTo(x(i), yp(r[3])) : g.moveTo(x(i), yp(r[3])); }); g.strokeStyle = "#9598a1"; g.lineWidth = 1.3; g.stroke();
+  g.fillStyle = "#9598a1"; g.fillText("$" + Math.round(s[ult][3]).toLocaleString("pt-BR"), Math.max(esq, x(ult) - 70), yp(s[ult][3]) - 6);
+  // datas
+  g.fillStyle = "#787b86"; const passos = 6; for (let k = 0; k <= passos; k++) { const i = Math.min(ult, Math.round(k / passos * ult)), d = s[i][0].split("-"); g.fillText(`${d[1]}/${d[0].slice(2)}`, Math.min(esq + w - 30, Math.max(esq, x(i) - 15)), H - 6); }
+  cv.onmousemove = ev => { const r = cv.getBoundingClientRect(), i = Math.max(0, Math.min(ult, Math.floor((ev.clientX - r.left - esq) / w * s.length))), q = s[i], d = $("dicaDem");
+    d.style.display = "block"; d.innerHTML = `<b>${q[0].split("-").reverse().join("/")}</b><br>30 dias: <span class="${cls(q[1])}">${btcN(q[1], true)}</span><br>1 ano: ${btcN(q[2], true)}<br>média 90d: ${btcN(q[4], true)}<br>preço: $${Math.round(q[3]).toLocaleString("pt-BR")}`;
+    d.style.left = Math.min(ev.clientX - r.left + 18, W - 150) + "px"; d.style.top = "14px"; };
+  cv.onmouseleave = () => { $("dicaDem").style.display = "none"; };
+}
+document.querySelectorAll("#abaDem button").forEach(b => b.onclick = () => { demJan = b.dataset.v; document.querySelectorAll("#abaDem button").forEach(x => x.classList.toggle("on", x === b)); if (DEM) desenharDem(); });
+carregarDem();
 carregar(); setInterval(carregar, 15 * 60e3);
 </script>
 </body>

@@ -780,6 +780,7 @@ async function textoRelatorio(m, dados, bot){
     const sr = flx.stables ? flx.stables.serie : []; if (sr.length >= 8) L.push(`- Stablecoins: ${pcB((sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100, 2)} em 7 dias`);
     const cx = flx.cex || []; if (cx.length) { const k7 = M.cx ? "d7_" + M.cx : "d7_mo"; const s7 = cx.reduce((a, c) => a + (c[k7] ?? 0), 0);
       L.push(`- Corretoras (7 dias, ${M.cx ? "só " + m : "todas as moedas"}): ${usB(s7, true)} ${s7 < 0 ? "(saindo: acumulação)" : "(entrando: possível venda)"}`); }
+    const ld = await linhaDemanda(); if (ld) L.push(ld);
     L.push("");
   }
   // 8) painel de fundo
@@ -1194,6 +1195,7 @@ async function textoSemana(bot, bu, agoraS){
     const sr = fl.stables ? fl.stables.serie : []; if (sr.length >= 8) L.push(`Stablecoins: ${pcB((sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100, 2)} na semana`);
     const cx = fl.cex || []; if (cx.length) { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7 ?? 0), 0); L.push(`Corretoras (moedas): ${usB(s7, true)} ${s7 < 0 ? "saindo — acumulação" : "entrando — possível venda"}`); }
   }
+  const ld = await linhaDemanda(); if (ld) L.push(ld.replace(/^- /, ""));
   const fg = await fng; if (fg && fg.data && fg.data[7]) L.push(`Medo e Ganância: ${fg.data[0].value} (há 7 dias: ${fg.data[7].value})`);
   try { const evs = ((await (await fetch(URL_EVENTOS)).json()).eventos || []).filter(e => e.t > agoraS * 1000 && e.t < agoraS * 1000 + 7 * 864e5 && e.impacto === "High");
     L.push("", "📅 Semana que vem (EUA, alto impacto):", ...(evs.length ? evs.slice(0, 10).map(e => "• " + dataBRT(e.t) + " " + e.titulo) : ["• nada marcado ainda"])); } catch (e) {}
@@ -1769,4 +1771,12 @@ async function conferir(m, b){
   } else out.fontes.push("sem Coinalyze (só Gate e Hyperliquid)");
   if (MOEDAS_BOT[m].cm) { try { const f = await calcFundo(m); aplicarOI(f, m, b.bot); out.fundo = {n: f.n, meio: f.meio, itens: f.out.map(x => ({nome: x.nome, st: x.st, valor: x.valor}))}; } catch (e) {} }
   return out;
+}
+
+// demanda aparente do Bitcoin (gerada 1 vez por dia pelo GitHub em demanda.json; mesmo conceito da CryptoQuant)
+async function linhaDemanda(){
+  try { const dm = await (await fetch(SITE + "demanda.json")).json(), sd = dm.serie, u = sd[sd.length - 1], a30 = sd[sd.length - 31];
+    const bt = v => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v)).toLocaleString("pt-BR") + " BTC";
+    const leit = u[2] < 0 ? (u[1] > 0 ? "demanda voltando (perto de fundos, historicamente)" : "demanda fraca, fase de baixa") : (u[1] < 0 ? "demanda perdendo força (atenção a topo)" : "demanda forte, fase de alta");
+    return `- Demanda aparente do BTC: 30 dias ${bt(u[1])} · 1 ano ${bt(u[2])} (há 30 dias ${bt(a30[2])}) → ${leit}`; } catch (e) { return null; }
 }

@@ -320,8 +320,21 @@ async function gerar(){
       }
       L.push("  Leitura: moeda ENTRANDO na corretora = mais oferta para venda; SAINDO = gente guardando. Stablecoin entrando = dinheiro para comprar.");
     }
+    // demanda aparente do Bitcoin (estilo CryptoQuant): moedas novas − variação do estoque parado há 1 ano+
+    let demPos = null;
+    try {
+      const dm = await J("demanda.json?t=" + Math.floor(Date.now() / 36e5)), sd = dm.serie, u = sd[sd.length - 1], a30 = sd[sd.length - 31];
+      const bt = v => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v)).toLocaleString("pt-BR") + " BTC";
+      let desde = null; for (let i = sd.length - 1; i > 0; i--) if (Math.sign(sd[i][1]) !== Math.sign(sd[i - 1][1])) { desde = sd[i][0]; break; }
+      const min1a = Math.min(...sd.slice(-365).map(x => x[2]).filter(v => v != null)), max1a = Math.max(...sd.slice(-365).map(x => x[2]).filter(v => v != null));
+      demPos = u[1] > 0;
+      L.push(`- Demanda aparente do Bitcoin (${u[0].split("-").reverse().join("/")}): 30 dias ${bt(u[1])}` + (desde ? ` (${u[1] >= 0 ? "positiva" : "negativa"} desde ${desde.split("-").reverse().join("/")})` : "") +
+        ` · 1 ano ${bt(u[2])} (há 30 dias ${bt(a30[2])}; média de 90 dias ${bt(u[4])}; faixa de 1 ano ${bt(min1a)} a ${bt(max1a)})`);
+      L.push(`  Leitura: ${u[2] < 0 ? (u[1] > 0 ? "1 ano negativo mas 30 dias já positivo: demanda voltando — historicamente aparece perto de fundos" : "1 ano e 30 dias negativos: demanda fraca, moedas ficando paradas (fase de baixa); fundo costuma vir quando o de 30 dias volta ao verde") : (u[1] < 0 ? "1 ano positivo mas 30 dias negativo: demanda perdendo força — atenção a topo" : "demanda positiva nas duas janelas: mercado absorvendo a oferta (fase de alta)")}${u[2] != null && u[4] != null ? (u[2] > u[4] ? "; 1 ano acima da média de 90 dias (melhorando)" : "; 1 ano abaixo da média de 90 dias (piorando)") : ""}.`);
+    } catch (e) {}
     // resumo: quantas fontes mostram dinheiro entrando no ativo do relatório
-    const sinais = [[etf[base], v => v > 0, "ETFs de " + base], [st7, v => v > 0, "stablecoins"], [exMoeda, v => v < 0, "corretoras (" + base + (exMoeda < 0 ? " saindo" : " entrando") + ")"]].filter(x => x[0] != null);
+    const sinais = [[etf[base], v => v > 0, "ETFs de " + base], [st7, v => v > 0, "stablecoins"], [exMoeda, v => v < 0, "corretoras (" + base + (exMoeda < 0 ? " saindo" : " entrando") + ")"],
+      [demPos, v => v, "demanda aparente do BTC (30 dias)"]].filter(x => x[0] != null);
     if (sinais.length) {
       const sim = sinais.filter(x => x[1](x[0])).map(x => x[2]), nao = sinais.filter(x => !x[1](x[0])).map(x => x[2]);
       L.push(`- Resumo: ${sim.length} de ${sinais.length} fontes mostram dinheiro entrando` + (sim.length ? ` (${sim.join(", ")})` : "") + (nao.length ? `; contra: ${nao.join(", ")}` : "") + ". Agressão nos futuros: ver seção 5.");
