@@ -177,7 +177,7 @@ section[hidden]{display:none}
     O mapa de liquidação da Hyperliquid que a CoinGlass mostra depende de varrer as posições de todos os endereços, o que não dá para fazer de dentro de um site.</p>
   </section>
 </main>
-<script src="baleias.js?v=1"></script>
+<script src="baleias.js?v=2"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -889,7 +889,7 @@ async function montarBaleias(){
   const cards = [];
   if (b.media) {
     cards.push(card("Delta baleias − varejo", pp(b.media.delta), "baleias " + Math.round(b.media.baleias) + "% · varejo " + Math.round(b.media.varejo) + "% comprados", cls(b.media.delta)));
-    cards.push(card("Percentil 30 dias", b.pctl == null ? "—" : Math.round(b.pctl) + "%", window.Baleias.leitura(b.pctl), b.pctl == null ? "" : b.pctl <= 15 ? "down" : b.pctl >= 85 ? "up" : ""));
+    cards.push(card("Percentil 30 dias", b.pctl == null ? "—" : Math.round(b.pctl) + "%", window.Baleias.leitura(b.pctl, b.media.delta), b.pctl == null ? "" : (b.pctl <= 15 && b.media.delta < 0) ? "down" : (b.pctl >= 85 && b.media.delta >= 0) ? "up" : ""));
   } else cards.push(el("div", {class: "erro"}, "Binance e Gate sem resposta agora."));
   cards.push(el("div", {class: "card", id: "blHL"}, el("div", {class: "t"}, "Baleias da Hyperliquid"), el("div", {class: "v"}, "carregando…")));
   $("blCards").replaceChildren(...cards);

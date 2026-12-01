@@ -90,10 +90,15 @@ async function hyperliquid(base, n = 40){
   cacheHL[base] = {t: Date.now(), v}; return v;
 }
 
-function leitura(pctl){
+function leitura(pctl, delta){
   if (pctl == null) return "";
-  if (pctl <= 15) return "varejo bem mais comprado que as baleias (extremo de 30 dias): costuma anteceder varreduras para baixo";
-  if (pctl >= 85) return "baleias bem mais compradas que o varejo (extremo de 30 dias): costuma anteceder altas forçadas (short squeeze)";
+  const varejoMais = delta != null && delta < 0;
+  if (pctl <= 15) return varejoMais
+    ? "varejo bem mais comprado que as baleias (extremo de 30 dias): costuma anteceder varreduras para baixo"
+    : "baleias ainda mais compradas, mas com a menor vantagem sobre o varejo em 30 dias (baleias reduzindo)";
+  if (pctl >= 85) return varejoMais
+    ? "o varejo segue mais comprado, mas a diferença é das menores em 30 dias (baleias aumentando em relação ao varejo)"
+    : "baleias bem mais compradas que o varejo (extremo de 30 dias): costuma anteceder altas forçadas (short squeeze)";
   return "dentro da faixa normal dos últimos 30 dias";
 }
 

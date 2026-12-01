@@ -134,7 +134,7 @@ async function gerar(){
   ]);
   // baleias × varejo (arquivo baleias.js, carregado sob demanda), em paralelo com o resto
   const carregaBal = new Promise((res, rej) => { if (window.Baleias) return res(window.Baleias);
-    const sc = document.createElement("script"); sc.src = "baleias.js?v=1"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
+    const sc = document.createElement("script"); sc.src = "baleias.js?v=2"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
   const balP = ok(carregaBal.then(B => B.corretoras(s)));
   const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregaBal.then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 15000))]))) : Promise.resolve(null);
   const [h1, h4, d1, w1, prem, fund, oiAg, oiH, lsC, lsT, tk, spotP, fundo] = await Promise.all([
@@ -219,7 +219,7 @@ async function gerar(){
     if (bal && bal.media) {
       const nomes = Object.keys(bal.ex);
       L.push(`- Baleias × varejo (${nomes.join(" + ")}${nomes.length > 1 ? ", ponderado pelo open interest" : ""}): baleias ${Math.round(bal.media.baleias)}% compradas · varejo ${Math.round(bal.media.varejo)}% → delta ${pp(bal.media.delta)}`
-        + (bal.pctl != null ? ` · percentil 30 dias ${Math.round(bal.pctl)}% → ${window.Baleias.leitura(bal.pctl)}` : ""));
+        + (bal.pctl != null ? ` · percentil 30 dias ${Math.round(bal.pctl)}% → ${window.Baleias.leitura(bal.pctl, bal.media.delta)}` : ""));
       const por = nomes.map(n => `${n} ${pp(bal.ex[n].delta)}`).concat(Object.entries(bal.so).filter(([, v]) => v != null).map(([n, v]) => `varejo ${n} ${Math.round(v)}% comprado`));
       if (por.length > 1) L.push("  Por corretora: " + por.join(" · "));
     }
