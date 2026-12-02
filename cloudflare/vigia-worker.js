@@ -357,7 +357,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 13, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 14, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -375,7 +375,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 13, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 14, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -756,7 +756,37 @@ function textoFundo(m, f){
 }
 
 // ---------- relatório ----------
-async function textoRelatorio(m, dados, bot){
+// ---------- relatório do bot: baleias × varejo, futuros por período e "o que mudou" ----------
+// Baleias × varejo pelo servidor: Gate e OKX publicam os top traders; Bybit e Bitget só o varejo.
+// (Os top traders da Binance ficam de fora: a Binance bloqueia servidores dos EUA, onde o Worker roda.)
+async function baleiasServ(m){
+  const pr = r => r > 0 ? r / (1 + r) * 100 : null, j = u => fetch(u, {headers: {"User-Agent": "liqmap-vigia"}}).then(r => r.json());
+  const [g, okA, okT, okOI, by, bg] = await Promise.all([
+    pega(j(`https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=${m}_USDT&interval=1h&limit=1`)),
+    pega(j(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract?instId=${m}-USDT-SWAP&period=1H&limit=1`)),
+    pega(j(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader?instId=${m}-USDT-SWAP&period=1H&limit=1`)),
+    pega(j(`https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=${m}-USDT-SWAP`)),
+    pega(j(`https://api.bybit.com/v5/market/account-ratio?category=linear&symbol=${m}USDT&period=1h&limit=1`)),
+    pega(j(`https://api.bitget.com/api/v2/mix/market/account-long-short?symbol=${m}USDT&period=1h`))]);
+  const out = {ex: {}, so: {}};
+  const gx = Array.isArray(g) && g.length ? g[g.length - 1] : null;
+  if (gx && pr(+gx.lsr_account) != null && pr(+gx.top_lsr_size) != null) out.ex.Gate = {varejo: pr(+gx.lsr_account), baleias: pr(+gx.top_lsr_size), oiUsd: +gx.open_interest_usd || 0};
+  const okv = okA && okA.data && okA.data[0], okt = okT && okT.data && okT.data[0];
+  if (okv && okt && pr(+okv[1]) != null && pr(+okt[1]) != null) out.ex.OKX = {varejo: pr(+okv[1]), baleias: pr(+okt[1]), oiUsd: okOI && okOI.data && okOI.data[0] ? +okOI.data[0].oiUsd || 0 : 0};
+  for (const e of Object.values(out.ex)) e.delta = e.baleias - e.varejo;
+  const y = by && by.result && by.result.list && by.result.list[0]; if (y) out.so.Bybit = +y.buyRatio * 100;
+  const tb = bg && Array.isArray(bg.data) && bg.data.length ? bg.data[bg.data.length - 1] : null; if (tb && pr(+tb.longShortAccountRatio) != null) out.so.Bitget = pr(+tb.longShortAccountRatio);
+  const l = Object.values(out.ex), soma = l.reduce((a, e) => a + (e.oiUsd || 0), 0), w = e => soma > 0 ? (e.oiUsd || 0) : 1, ws = soma > 0 ? soma : l.length;
+  if (l.length) out.media = {varejo: l.reduce((a, e) => a + e.varejo * w(e), 0) / ws, baleias: l.reduce((a, e) => a + e.baleias * w(e), 0) / ws, delta: l.reduce((a, e) => a + e.delta * w(e), 0) / ws};
+  return out;
+}
+// mesma classificação da página Futuros e do relatório do site
+const STATUS_FUT = (dp, doi, min) => { const lim = 0.025 * Math.sqrt(min / 5), p = dp > lim * 1.5 ? 1 : dp < -lim * 1.5 ? -1 : 0, o = doi > lim ? 1 : doi < -lim ? -1 : 0;
+  return p > 0 && o > 0 ? "Compradores entrando" : p < 0 && o > 0 ? "Vendedores entrando" : p > 0 && o < 0 ? "Shorts fechando" : p < 0 && o < 0 ? "Longs saindo"
+    : p > 0 ? "Alta sem alavancagem (spot puxando)" : p < 0 ? "Queda sem alavancagem (spot puxando)" : o > 0 ? "Posições acumulando" : o < 0 ? "Desalavancando" : "Neutro"; };
+const ARQ_REL = "liqmap-relatorio.json";   // último relatório de cada moeda (o mesmo arquivo que o site usa para a seção 6c)
+
+async function textoRelatorio(m, dados, bot, extra = null){
   const M = MOEDAS_BOT[m], agoraS = Math.floor(Date.now() / 1000);
   const [h1, h4, d1, w1, ctx, flx, mapa] = await Promise.all([pega(kraken(m, 60)), pega(kraken(m, 240)), pega(kraken(m, 1440)), pega(kraken(m, 10080)),
     M.hl ? pega(hlCtx()) : null, pega(fetch(URL_FLUXOS).then(r => r.json())), MOEDAS_LIQ.includes(m) ? pega(textoMapa(m, true)) : null]);
@@ -766,18 +796,21 @@ async function textoRelatorio(m, dados, bot){
     const mk = (await mercadosCZ())[m] || [], bn = mk.find(x => /binance/i.test(x.ex) && x.q === "USDT"), nome = x => x.ex.replace(/ ?(futures|perpetual)/i, "");
     if (bn) {
       const q = (c, p) => pega(cz(c, Object.assign({symbols: bn.symbol, to: agoraS}, p)));
-      const [ohl, oiB, oiA, fAt, fH, ls, lq] = await Promise.all([
+      const [ohl, oiB, oiA, fAt, fH, ls, lq, o5, oi5] = await Promise.all([
         q("/ohlcv-history", {interval: "1hour", from: agoraS - 7 * 86400}),
-        q("/open-interest-history", {interval: "1hour", from: agoraS - 7 * 86400, convert_to_usd: "false"}),
+        q("/open-interest-history", {interval: "1hour", from: agoraS - 30 * 86400, convert_to_usd: "false"}),
         pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 26 * 3600, to: agoraS, convert_to_usd: "true"})),
         pega(cz("/funding-rate", {symbols: bn.symbol})),
         q("/funding-rate-history", {interval: "1hour", from: agoraS - 3 * 86400}),
         q("/long-short-ratio-history", {interval: "1hour", from: agoraS - 26 * 3600}),
-        pega(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"}))]);
+        pega(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"})),
+        q("/ohlcv-history", {interval: "5min", from: agoraS - 86400 - 600}),
+        q("/open-interest-history", {interval: "5min", from: agoraS - 86400 - 600, convert_to_usd: "false"})]);
       dz = {nomes: [...new Set(mk.map(nome))].join(", "), ohl: ohl && ohl[0] && ohl[0].history, oiB: oiB && oiB[0] && oiB[0].history, oiA, fAt: fAt && fAt[0] && fAt[0].value,
-        fH: fH && fH[0] && fH[0].history, ls: ls && ls[0] && ls[0].history, lq};
+        fH: fH && fH[0] && fH[0].history, ls: ls && ls[0] && ls[0].history, lq, o5: o5 && o5[0] && o5[0].history, oi5: oi5 && oi5[0] && oi5[0].history};
     }
   } catch (e) { dz = null; }
+  const balP = MOEDAS_LIQ.includes(m) ? pega(baleiasServ(m)) : Promise.resolve(null);
   const p = h1 ? h1[h1.length - 1].c : null;
   const L = [`RELATÓRIO LIQMAP (bot) — ${m} — ${dataBRT(Date.now())} (horário de Brasília)`,
     `Fontes: preço e tendência da Kraken (spot)${dz ? "; derivativos, fluxo e liquidações da Binance e das outras grandes corretoras (Coinalyze)" : M.hl ? "; derivativos da Hyperliquid" : ""}; mapa com dados da Gate; CoinMetrics, alternative.me, Farside, DefiLlama.`, ""];
@@ -831,6 +864,7 @@ async function textoRelatorio(m, dados, bot){
       if (t) L.push(`- Open interest somado (${dz.nomes}): ${usB(t)} · 24h ${pcB((t / a - 1) * 100, 2)}`); }
     if (dz.ls && dz.ls.length) { const u = dz.ls[dz.ls.length - 1], an = dz.ls[0];
       L.push(`- Long/short de contas (Binance): ${f2(+u.r, 2)} (${f2(+u.l, 0)}% compradas) · há 24h ${f2(+an.r, 2)}`); }
+
     if (dz.lq) { const s = h => { let l = 0, sh = 0; for (const x of dz.lq) for (const y of x.history || []) if (y.t >= agoraS - h * 3600) { l += +y.l || 0; sh += +y.s || 0; } return {l, s: sh}; };
       const f = q => { const t = q.l + q.s; return `${usB(t)}${t ? ` (${Math.round(q.l / t * 100)}% longs)` : ""}`; };
       L.push(`- Liquidações (${dz.nomes}): 1h ${f(s(1))} · 4h ${f(s(4))} · 24h ${f(s(24))}`); }
@@ -839,13 +873,70 @@ async function textoRelatorio(m, dados, bot){
     if (x) L.push(`- Hyperliquid: funding ${f2(+x.funding * 800, 4)}% por 8h · open interest ${usB(+x.openInterest * +x.markPx)} · volume 24h ${usB(+x.dayNtlVlm)}`);
     else L.push("- sem dados de derivativos agora");
   }
+  // baleias × varejo (Gate e OKX) e baleias da Hyperliquid (resumo do robô de fluxos, a cada 2 h)
+  const bal = await balP, ppB = x => (x > 0 ? "+" : x < 0 ? "−" : "") + f2(Math.abs(x), 1) + " p.p.";
+  if (bal && bal.media) {
+    const nomes = Object.keys(bal.ex);
+    L.push(`- Baleias × varejo (${nomes.join(" + ")}${nomes.length > 1 ? ", ponderado pelo open interest" : ""}): baleias ${Math.round(bal.media.baleias)}% compradas · varejo ${Math.round(bal.media.varejo)}% → delta ${ppB(bal.media.delta)} (${bal.media.delta < 0 ? "varejo mais comprado que as baleias" : "baleias mais compradas que o varejo"})`);
+    const por = nomes.map(n => `${n} ${ppB(bal.ex[n].delta)}`).concat(Object.entries(bal.so).map(([n, v]) => `varejo ${n} ${Math.round(v)}% comprado`));
+    if (por.length > 1) L.push("  Por corretora: " + por.join(" · "));
+  }
+  const hb = flx && flx.hlBaleias && flx.hlBaleias.moedas && flx.hlBaleias.moedas[m];
+  if (hb && agoraS - flx.hlBaleias.t < 6 * 3600) {
+    const liq = hb.long - hb.short, hora = horaBRT(flx.hlBaleias.t);
+    L.push(hb.long + hb.short > 0 ? `- Baleias da Hyperliquid (${flx.hlBaleias.lidas} maiores carteiras, às ${hora}): compradas ${usB(hb.long)} (${hb.nL}) · vendidas ${usB(hb.short)} (${hb.nS}) → líquido ${usB(liq, true)} (${liq >= 0 ? "baleias compradas" : "baleias vendidas"})`
+      : `- Baleias da Hyperliquid (${flx.hlBaleias.lidas} maiores carteiras, às ${hora}): nenhuma com posição em ${m}`);
+  }
   L.push("");
+  // 6b) futuros por período (velas e open interest de 5 min da Binance, pela Coinalyze)
+  const statusDe = {}; let pctlAlav = null, oiAt = null, fut = null;
+  if (dz && dz.o5 && dz.oi5 && dz.o5.length > 12 && dz.oi5.length) {
+    const o = dz.o5, oi = dz.oi5, Lx = o.length - 1; oiAt = +oi[oi.length - 1].c; fut = +o[Lx].c;
+    const oiEm = ts => { let r = null; for (const x of oi) { if (x.t <= ts) r = x; else break; } return r; };
+    L.push("6b) FUTUROS POR PERÍODO (Binance; status = preço × open interest; agressão = % do volume comprado a mercado)");
+    for (const [nome, n] of [["5m", 1], ["15m", 3], ["30m", 6], ["1h", 12], ["4h", 48], ["12h", 144], ["24h", 288]]) {
+      if (Lx - n < 0) continue;
+      const dp = (fut / +o[Lx - n].c - 1) * 100; let vol = 0, comp = 0;
+      for (let i = Lx - n + 1; i <= Lx; i++) { vol += +o[i].v * +o[i].c; comp += +o[i].bv * +o[i].c; }
+      const ref = oiEm(o[Lx].t - n * 300), doi = ref ? (oiAt / +ref.c - 1) * 100 : 0, st = STATUS_FUT(dp, doi, n * 5); statusDe[nome] = st;
+      L.push(`- ${nome}: preço ${pcB(dp, 2)} · open interest ${pcB(doi, 2)} (${usB(ref ? (oiAt - +ref.c) * fut : 0, true)}) · agressão ${f2(vol ? comp / vol * 100 : 50, 1)}% compradora · volume ${usB(vol)} → ${st}`);
+    }
+    if (dz.oiB && dz.oiB.length > 48) { const d = dz.oiB.map(x => +x.c); pctlAlav = d.filter(x => x <= oiAt).length / d.length * 100;
+      L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${pctlAlav >= 85 ? "LOTADA (risco de cascata de liquidações)" : pctlAlav >= 50 ? "elevada" : "normal"}`); }
+    L.push("");
+  }
+  // 6c) o que mudou desde o último relatório (do site ou do bot, guardado no Gist)
+  if (extra && extra.b && extra.b.g) {
+    try {
+      const mapaRel = (await conteudo(extra.b.g, ARQ_REL)) || {}, chave = m + "USDT", ant = mapaRel[chave], agoraMs = Date.now();
+      const snap = {t: agoraMs, preco: fut || p, funding: dz && dz.fAt != null ? fundPct(+dz.fAt) : null, alav: pctlAlav, top: null,
+        contas: dz && dz.ls && dz.ls.length ? +dz.ls[dz.ls.length - 1].l : null, oiUsd: oiAt && (fut || p) ? oiAt * (fut || p) : null, ag1h: statusDe["1h"] || null, origem: "bot"};
+      if (ant && agoraMs - ant.t > 3 * 6e4 && agoraMs - ant.t < 7 * 864e5) {
+        L.push(`6c) O QUE MUDOU DESDE O ÚLTIMO RELATÓRIO (${dataBRT(ant.t)}${ant.origem === "bot" ? ", bot" : ", site"} → agora)`);
+        const lin = (nome, a, b2, fmt, dif) => { if (a == null || b2 == null) return; L.push(`- ${nome}: ${fmt(a)} → ${fmt(b2)}${dif ? " (" + dif(a, b2) + ")" : ""}`); };
+        lin("Preço", ant.preco, snap.preco, P, (a, b2) => pcB((b2 / a - 1) * 100, 2));
+        lin("Alavancagem (percentil 30 dias)", ant.alav, snap.alav, x => Math.round(x) + "%", (a, b2) => (b2 - a >= 0 ? "+" : "−") + Math.abs(Math.round(b2 - a)) + " p.p.");
+        lin("Funding", ant.funding, snap.funding, x => (x < 0 ? "−" : "+") + f2(Math.abs(x), 4) + "%", (a, b2) => b2 < 0 && a >= 0 ? "virou negativo: vendidos pagando" : b2 >= 0 && a < 0 ? "virou positivo: comprados pagando" : b2 > a ? "subiu" : "caiu");
+        lin("Contas compradas", ant.contas, snap.contas, x => Math.round(x) + "%");
+        lin("Open interest (Binance)", ant.oiUsd, snap.oiUsd, x => usB(x), (a, b2) => pcB((b2 / a - 1) * 100, 1));
+        if (ant.ag1h && snap.ag1h) L.push(`- Status 1h: ${ant.ag1h} → ${snap.ag1h}`);
+        L.push("");
+      }
+      if (snap.preco) { mapaRel[chave] = snap; await gh(extra.env, "/gists/" + extra.b.gid, {method: "PATCH", body: {files: {[ARQ_REL]: {content: JSON.stringify(mapaRel)}}}}); }
+    } catch (e) { console.log("6c", e.message); }
+  }
   // 7) fluxo de dinheiro
   if (flx) {
     L.push("7) FLUXO DE DINHEIRO");
-    for (const [k, nome] of [["etfBtc", "BTC"], ["etfEth", "ETH"]]) { const e = (flx[k] && flx[k].dias || []).filter(d => d.total != null); if (e.length) { const u = e[e.length - 1], s5 = e.slice(-5).reduce((a, d) => a + d.total, 0);
-      L.push(`- ETFs de ${nome}: último pregão (${u.data.split("-").reverse().slice(0, 2).join("/")}) ${usB(u.total * 1e6, true)} · 5 pregões ${usB(s5 * 1e6, true)}`); } }
-    const sr = flx.stables ? flx.stables.serie : []; if (sr.length >= 8) L.push(`- Stablecoins: ${pcB((sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100, 2)} em 7 dias`);
+    const dBR = d => d.split("-").reverse().slice(0, 2).join("/");
+    for (const [k, nome] of (m === "ETH" ? [["etfEth", "ETH"], ["etfBtc", "BTC"]] : [["etfBtc", "BTC"], ["etfEth", "ETH"]])) { const e = (flx[k] && flx[k].dias || []).filter(d => d.total != null); if (e.length) {
+      const u = e[e.length - 1], s5 = e.slice(-5).reduce((a, d) => a + d.total, 0), s21 = e.slice(-21).reduce((a, d) => a + d.total, 0), pos = e.slice(-5).filter(d => d.total > 0).length;
+      const maior = Object.entries(u.fundos || {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
+      L.push(`- ETFs de ${nome}: último pregão (${dBR(u.data)}) ${usB(u.total * 1e6, true)} · 5 pregões ${usB(s5 * 1e6, true)} (${pos} de 5 dias positivos) · 21 pregões ${usB(s21 * 1e6, true)}` + (maior && maior[1] ? ` · maior movimento: ${maior[0]} ${usB(maior[1] * 1e6, true)}` : ""));
+      const pc0 = flx[k].parcial; if (pc0 && pc0.data > u.data) L.push(`  (pregão de ${dBR(pc0.data)} ainda parcial: ${usB(pc0.total * 1e6, true)} até agora, faltam ${pc0.faltam.join(", ")}; não entra nas somas)`); } }
+    const sr = flx.stables ? flx.stables.serie : []; if (sr.length >= 31) { const b0 = sr[sr.length - 1][1], an = n => sr[sr.length - 1 - n][1];
+      L.push(`- Stablecoins (oferta ${usB(b0)}): 24h ${usB(b0 - an(1), true)} · 7 dias ${usB(b0 - an(7), true)} (${pcB((b0 / an(7) - 1) * 100, 2)}) · 30 dias ${pcB((b0 / an(30) - 1) * 100, 1)}`); }
+    else if (sr.length >= 8) L.push(`- Stablecoins: ${pcB((sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100, 2)} em 7 dias`);
     const cx = flx.cex || []; if (cx.length) { const k7 = M.cx ? "d7_" + M.cx : "d7_mo"; const s7 = cx.reduce((a, c) => a + (c[k7] ?? 0), 0);
       L.push(`- Corretoras (7 dias, ${M.cx ? "só " + m : "todas as moedas"}): ${usB(s7, true)} ${s7 < 0 ? "(saindo: acumulação)" : "(entrando: possível venda)"}`); }
     const ld = await linhaDemanda(); if (ld) L.push(ld);
@@ -855,8 +946,11 @@ async function textoRelatorio(m, dados, bot){
   if (M.cm) { const f = await calcFundo(m, {["w" + m]: Promise.resolve(w1), ["d" + m]: Promise.resolve(d1), flx: Promise.resolve(flx), ctx: Promise.resolve(ctx)}); if (f) { aplicarOI(f, m, bot); L.push("8) " + textoFundo(m, f).split("\n\nFontes")[0].split("\n\n(")[0], ""); } }
   // 9) agenda
   try { const evs = ((await (await fetch(URL_EVENTOS)).json()).eventos || []).filter(e => e.t > Date.now() && e.t < Date.now() + 10 * 864e5);
-    const al = evs.filter(e => e.impacto === "High").slice(0, 8);
-    L.push("9) AGENDA (EUA, alto impacto, 10 dias)", ...(al.length ? al.map(e => `- ${dataBRT(e.t)}: ${e.titulo}` + (e.previsao ? ` (previsão ${e.previsao}${e.anterior ? ", anterior " + e.anterior : ""})` : "")) : ["- nada de alto impacto"]), ""); } catch (e) {}
+    const fmtE = e => `- ${dataBRT(e.t)}: ${e.titulo}` + (e.previsao ? ` (previsão ${e.previsao}${e.anterior ? ", anterior " + e.anterior : ""})` : "");
+    const al = evs.filter(e => e.impacto === "High").slice(0, 8), md = evs.filter(e => e.impacto === "Medium").slice(0, 8);
+    L.push("9) AGENDA (EUA, horário de Brasília, 10 dias)", "Alto impacto:", ...(al.length ? al.map(fmtE) : ["- nada de alto impacto"]));
+    if (md.length) L.push("Médio impacto:", ...md.map(fmtE));
+    L.push(""); } catch (e) {}
   L.push("Estimativas e indicadores técnicos; não é recomendação de investimento.");
   return L.filter((x, i, a) => !(x === "" && a[i - 1] === "")).join("\n");
 }
@@ -999,7 +1093,7 @@ async function comando(env, b, cmd, m, args){
     return enviar(await criarAlerta(env, m, args));
   }
   if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return enviar("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m); aplicarOI(f, m, b.bot); return enviar(textoFundo(m, f)); }
-  if (cmd === "relatorio") return enviar(await textoRelatorio(m, b.dados, b.bot));
+  if (cmd === "relatorio") return enviar(await textoRelatorio(m, b.dados, b.bot, {env, b}));
 }
 
 // ---------- avisos automáticos (chamado pelo vigia a cada minuto) ----------

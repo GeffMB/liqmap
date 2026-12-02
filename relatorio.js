@@ -225,7 +225,13 @@ async function gerar(){
     }
     if (hl && hl.longUsd + hl.shortUsd > 0) L.push(`- Baleias da Hyperliquid (${hl.lidas} maiores carteiras, acima de US$ 1 mi): compradas ${us(hl.longUsd)} (${hl.nL}) · vendidas ${us(hl.shortUsd)} (${hl.nS}) → líquido ${us(hl.liquido, true)} (${hl.liquido >= 0 ? "baleias compradas" : "baleias vendidas"})`);
     else if (hl) L.push(`- Baleias da Hyperliquid (${hl.lidas} maiores carteiras): nenhuma com posição em ${base} agora`);
-    else if (["BTC", "ETH", "SOL", "XRP"].includes(base)) L.push("- Baleias da Hyperliquid: sem resposta a tempo (tente gerar o relatório de novo)");
+    else if (["BTC", "ETH", "SOL", "XRP"].includes(base)) {
+      // sem resposta ao vivo: usa o resumo que o robô de fluxos calcula a cada 2 h
+      const fx = await ok(J("fluxos.json?t=" + Math.floor(Date.now() / 6e5))), hb = fx && fx.hlBaleias && fx.hlBaleias.moedas && fx.hlBaleias.moedas[base];
+      if (hb && Date.now() / 1000 - fx.hlBaleias.t < 6 * 3600) { const lq = hb.long - hb.short, hr = new Date(fx.hlBaleias.t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
+        L.push(`- Baleias da Hyperliquid (${fx.hlBaleias.lidas} maiores carteiras, resumo das ${hr}): compradas ${us(hb.long)} (${hb.nL}) · vendidas ${us(hb.short)} (${hb.nS}) → líquido ${us(lq, true)} (${lq >= 0 ? "baleias compradas" : "baleias vendidas"})`); }
+      else L.push("- Baleias da Hyperliquid: sem resposta a tempo (tente gerar o relatório de novo)");
+    }
   }
   L.push("");
 

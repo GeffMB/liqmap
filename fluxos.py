@@ -206,6 +206,39 @@ def etf(url):
     return {"fundos": [c for c in cab[1:] if c and c != "Total"], "dias": dias[-400:], "parcial": parcial}
 
 
+# ---------- baleias da Hyperliquid (posições reais das maiores carteiras) ----------
+# Feito aqui (a cada 2 h) e não no Worker: o ranking completo é um arquivo de vários MB e o plano grátis do
+# Cloudflare limita o processamento e o número de consultas por execução. O bot do Telegram lê este resumo.
+def hl_baleias(n=40, moedas=("BTC", "ETH", "SOL", "XRP")):
+    lb = baixar("https://stats-data.hyperliquid.xyz/Mainnet/leaderboard")
+    linhas = [r for r in lb.get("leaderboardRows", []) if float(r.get("accountValue") or 0) >= 1e6]
+    linhas.sort(key=lambda r: -float(r["accountValue"]))
+    res = {m: {"long": 0.0, "short": 0.0, "nL": 0, "nS": 0} for m in moedas}
+    lidas = 0
+    for r in linhas[:n]:
+        try:
+            req = urllib.request.Request("https://api.hyperliquid.xyz/info", data=json.dumps({"type": "clearinghouseState", "user": r["ethAddress"]}).encode(),
+                                         headers=dict(UA, **{"Content-Type": "application/json"}))
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                st = json.loads(resp.read().decode())
+            lidas += 1
+        except Exception:
+            continue
+        for ap in st.get("assetPositions", []):
+            pos = ap.get("position", {}); m = pos.get("coin")
+            if m not in res:
+                continue
+            v, szi = abs(float(pos.get("positionValue") or 0)), float(pos.get("szi") or 0)
+            if szi > 0:
+                res[m]["long"] += v; res[m]["nL"] += 1
+            elif szi < 0:
+                res[m]["short"] += v; res[m]["nS"] += 1
+        time.sleep(0.15)
+    if not lidas:
+        raise ValueError("Hyperliquid sem resposta")
+    return {"t": int(time.time()), "lidas": lidas, "moedas": res}
+
+
 # ---------- stablecoins (DefiLlama, gratuito) ----------
 def stables():
     d = baixar("https://stablecoins.llama.fi/stablecoincharts/all")
@@ -220,7 +253,8 @@ def main():
         atual = {}
     status = {}
     for nome, f in (("cex", cex), ("etfBtc", lambda: etf("https://farside.co.uk/bitcoin-etf-flow-all-data/")),
-                    ("etfEth", lambda: etf("https://farside.co.uk/ethereum-etf-flow-all-data/")), ("stables", stables)):
+                    ("etfEth", lambda: etf("https://farside.co.uk/ethereum-etf-flow-all-data/")), ("stables", stables),
+                    ("hlBaleias", hl_baleias)):
         try:
             v = f()
             if not v:
