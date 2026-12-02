@@ -66,13 +66,13 @@ async function corretoras(s){
 
 // ---------- Hyperliquid: maiores carteiras (posições reais) ----------
 let cacheHL = {};
-async function hyperliquid(base, n = 40){
+async function hyperliquid(base, n = 30){
   const c = cacheHL[base]; if (c && Date.now() - c.t < 10 * 6e4) return c.v;
   const lb = await json("https://stats-data.hyperliquid.xyz/Mainnet/leaderboard");
   const cart = (lb.leaderboardRows || []).filter(r => +r.accountValue >= 1e6).sort((a, b) => +b.accountValue - +a.accountValue).slice(0, n).map(r => r.ethAddress);
   let longUsd = 0, shortUsd = 0, nL = 0, nS = 0, lidas = 0;
   const fila = cart.slice();
-  await Promise.all(Array.from({length: 8}, async () => {
+  await Promise.all(Array.from({length: 10}, async () => {
     while (fila.length) {
       const a = fila.shift();
       try {

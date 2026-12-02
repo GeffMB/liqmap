@@ -134,9 +134,9 @@ async function gerar(){
   ]);
   // baleias × varejo (arquivo baleias.js, carregado sob demanda), em paralelo com o resto
   const carregaBal = new Promise((res, rej) => { if (window.Baleias) return res(window.Baleias);
-    const sc = document.createElement("script"); sc.src = "baleias.js?v=2"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
+    const sc = document.createElement("script"); sc.src = "baleias.js?v=3"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
   const balP = ok(carregaBal.then(B => B.corretoras(s)));
-  const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregaBal.then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 15000))]))) : Promise.resolve(null);
+  const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregaBal.then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 25000))]))) : Promise.resolve(null);
   const [h1, h4, d1, w1, prem, fund, oiAg, oiH, lsC, lsT, tk, spotP, fundo] = await Promise.all([
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1h&limit=500`)), ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=4h&limit=500`)),
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1d&limit=500`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1w&limit=500`)),
@@ -225,6 +225,7 @@ async function gerar(){
     }
     if (hl && hl.longUsd + hl.shortUsd > 0) L.push(`- Baleias da Hyperliquid (${hl.lidas} maiores carteiras, acima de US$ 1 mi): compradas ${us(hl.longUsd)} (${hl.nL}) · vendidas ${us(hl.shortUsd)} (${hl.nS}) → líquido ${us(hl.liquido, true)} (${hl.liquido >= 0 ? "baleias compradas" : "baleias vendidas"})`);
     else if (hl) L.push(`- Baleias da Hyperliquid (${hl.lidas} maiores carteiras): nenhuma com posição em ${base} agora`);
+    else if (["BTC", "ETH", "SOL", "XRP"].includes(base)) L.push("- Baleias da Hyperliquid: sem resposta a tempo (tente gerar o relatório de novo)");
   }
   L.push("");
 
