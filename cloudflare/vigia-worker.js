@@ -25,9 +25,33 @@ const JANELA_MAX = 60;  // olha no máximo 60 min para trás (cobre execuções 
 const ARQ_EV = "liqmap-eventos-avisados.json";    // avisos de eventos já enviados (compartilhado com o vigia do GitHub)
 const URL_EVENTOS = "https://raw.githubusercontent.com/GeffMB/liqmap/main/eventos.json";
 
+// ---------- disparo dos robôs do GitHub ----------
+// O agendamento do próprio GitHub Actions pula execuções quando os servidores estão cheios (chegou a ficar 20 h sem
+// rodar). O Worker roda todo minuto sem falhar, então ele dispara os robôs no horário certo. Precisa do segredo
+// GH_ACTIONS_TOKEN (token do GitHub só com "Actions: leitura e escrita" no repositório liqmap).
+const REPO_GH = "GeffMB/liqmap";
+const ROBOS_GH = [["fluxos.yml", 120, 41], ["eventos.yml", 180, 23]];   // [arquivo, a cada N minutos, minuto de partida] (UTC)
+const ghCab = env => ({"Authorization": "Bearer " + env.GH_ACTIONS_TOKEN, "Accept": "application/vnd.github+json", "User-Agent": "liqmap-vigia", "Content-Type": "application/json"});
+async function dispararRobos(env, quando){
+  if (!env.GH_ACTIONS_TOKEN) return [];
+  const m = quando.getUTCHours() * 60 + quando.getUTCMinutes(), feitos = [];
+  for (const [arq, cada, ini] of ROBOS_GH) {
+    if (((m - ini) % cada + cada) % cada !== 0) continue;
+    const r = await fetch(`https://api.github.com/repos/${REPO_GH}/actions/workflows/${arq}/dispatches`, {method: "POST", headers: ghCab(env), body: JSON.stringify({ref: "main"})});
+    feitos.push(arq + " " + r.status); console.log("robô", arq, r.status);
+  }
+  return feitos;
+}
+async function conferirTokenGH(env){
+  if (!env.GH_ACTIONS_TOKEN) return "sem token (configure o segredo GH_ACTIONS_TOKEN)";
+  try { const r = await fetch(`https://api.github.com/repos/${REPO_GH}/actions/workflows/fluxos.yml`, {headers: ghCab(env)}); return r.ok ? "token ok" : "token recusado (" + r.status + ")"; }
+  catch (e) { return "erro: " + e.message; }
+}
+
 export default {
   async scheduled(evento, env, ctx) {
     ctx.waitUntil(vigiar(env, new Date(evento.scheduledTime)).catch(e => console.log("Erro:", e.message)));
+    ctx.waitUntil(dispararRobos(env, new Date(evento.scheduledTime)).catch(e => console.log("Robôs:", e.message)));
     ctx.waitUntil((async () => { const b = await base(env); if (TG) await automaticosBot(env, b, evento.scheduledTime / 1000); })().catch(e => console.log("Bot auto:", e.message)));
   },
   // abrir o endereço do Worker no navegador mostra o status; /rodar força uma verificação agora
@@ -289,7 +313,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 11, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 12, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -307,7 +331,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 11, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 12, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
