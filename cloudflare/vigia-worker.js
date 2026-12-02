@@ -25,6 +25,50 @@ const JANELA_MAX = 60;  // olha no máximo 60 min para trás (cobre execuções 
 const ARQ_EV = "liqmap-eventos-avisados.json";    // avisos de eventos já enviados (compartilhado com o vigia do GitHub)
 const URL_EVENTOS = "https://raw.githubusercontent.com/GeffMB/liqmap/main/eventos.json";
 
+// ---------- validade das chaves e tokens ----------
+// Uma vez por dia: tokens do GitHub informam a data de vencimento no cabeçalho "github-authentication-token-expiration";
+// as chaves da Coinalyze e da Anthropic não vencem por data, então só confere se ainda são aceitas.
+// Avisa o dono no Telegram 30, 14 e 7 dias antes e todos os dias da última semana; e na hora, se alguma for recusada.
+const COMO_RENOVAR = {
+  GIST_TOKEN: "Crie um token novo só com permissão de gist (github.com/settings/tokens) e troque em 3 lugares: Cloudflare (liqmap-vigia → Settings → Variables and Secrets → GIST_TOKEN → Deploy), GitHub (repositório liqmap → Settings → Secrets and variables → Actions → GIST_TOKEN) e no site (Ajustes → Sincronização, em cada aparelho).",
+  GH_ACTIONS_TOKEN: "Crie um token novo em github.com/settings/personal-access-tokens/new (só o repositório liqmap, Actions: Read and write) e troque o segredo GH_ACTIONS_TOKEN na Cloudflare (liqmap-vigia → Settings → Variables and Secrets → Deploy). Confira em /rodar: \"token ok\".",
+  COINALYZE_KEY: "Gere uma chave nova em coinalyze.net (conta → API) e troque o segredo COINALYZE_KEY na Cloudflare.",
+  ANTHROPIC_API_KEY: "Gere uma chave nova em console.anthropic.com → API Keys e troque o segredo ANTHROPIC_API_KEY na Cloudflare."
+};
+async function validadeChaves(env){
+  const r = {};
+  for (const nome of ["GIST_TOKEN", "GH_ACTIONS_TOKEN"]) {
+    const tok = env[nome]; if (!tok) { r[nome] = {estado: "não configurado"}; continue; }
+    try {
+      const res = await fetch("https://api.github.com/rate_limit", {headers: {"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json", "User-Agent": "liqmap-vigia"}});
+      if (res.status === 401) { r[nome] = {estado: "recusado (vencido ou apagado)", dias: -1}; continue; }
+      const exp = res.headers.get("github-authentication-token-expiration");
+      if (!exp) { r[nome] = {estado: "sem data de vencimento"}; continue; }
+      const t = Date.parse(exp.replace(" UTC", "Z").replace(" ", "T"));
+      if (!isFinite(t)) { r[nome] = {estado: "vence em " + exp}; continue; }
+      const dias = Math.floor((t - Date.now()) / 864e5);
+      r[nome] = {estado: "vence em " + new Date(t).toISOString().slice(0, 10).split("-").reverse().join("/") + " (" + dias + " dias)", dias};
+    } catch (e) { r[nome] = {estado: "não consegui conferir (" + e.message + ")"}; }
+  }
+  if (env.COINALYZE_KEY) try {
+    const res = await fetch("https://api.coinalyze.net/v1/exchanges", {headers: {"api_key": env.COINALYZE_KEY}});
+    r.COINALYZE_KEY = res.status === 401 || res.status === 403 ? {estado: "recusada", dias: -1} : {estado: "aceita (não vence por data)"};
+  } catch (e) { r.COINALYZE_KEY = {estado: "não consegui conferir"}; }
+  if (env.ANTHROPIC_API_KEY) try {
+    const res = await fetch("https://api.anthropic.com/v1/models?limit=1", {headers: {"x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"}});
+    r.ANTHROPIC_API_KEY = res.status === 401 || res.status === 403 ? {estado: "recusada", dias: -1} : {estado: "aceita (não vence por data)"};
+  } catch (e) { r.ANTHROPIC_API_KEY = {estado: "não consegui conferir"}; }
+  return r;
+}
+function textoChaves(v){
+  const linhas = [];
+  for (const [n, x] of Object.entries(v)) {
+    if (x.dias == null || !(x.dias < 0 || x.dias <= 7 || x.dias === 14 || x.dias === 30)) continue;
+    linhas.push((x.dias < 0 ? "❌ " : "⏳ ") + n + ": " + x.estado + "\n   Como renovar: " + COMO_RENOVAR[n]);
+  }
+  return linhas.length ? "🔑 Chaves do LiqMap precisando de atenção:\n\n" + linhas.join("\n\n") + "\n\nSem isso, partes do site/bot param de atualizar." : null;
+}
+
 // ---------- disparo dos robôs do GitHub ----------
 // O agendamento do próprio GitHub Actions pula execuções quando os servidores estão cheios (chegou a ficar 20 h sem
 // rodar). O Worker roda todo minuto sem falhar, então ele dispara os robôs no horário certo. Precisa do segredo
@@ -313,7 +357,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 12, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 13, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -331,7 +375,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 12, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 13, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -969,6 +1013,11 @@ async function automaticosBot(env, b, agoraS){
     try { const ctx = await hlCtx(); bot.oiHist = bot.oiHist || {};
       for (const m of ["BTC", "ETH"]) { const h = bot.oiHist[m] || []; h.push([hoje, +ctx[m].openInterest]); bot.oiHist[m] = h.slice(-30); }
       bot.oiDia = hoje; mudou = true; } catch (e) {}
+  }
+  // validade das chaves e tokens: uma vez por dia, a partir das 9h (Brasília), aviso só para o dono
+  if (bot.chavesDia !== hoje && +p.hour >= 9) {
+    try { const txt = textoChaves(await validadeChaves(env)); if (txt) { await enviar(txt); feitos.push("chaves"); } } catch (e) { console.log("chaves", e.message); }
+    bot.chavesDia = hoje; mudou = true;
   }
   // (pesado declarado acima) o plano grátis do Cloudflare limita as consultas por minuto: tarefa pesada pula o "brusco" daquele minuto
   let pesado = false;
