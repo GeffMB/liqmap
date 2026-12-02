@@ -68,8 +68,16 @@ async function corretoras(s){
 let cacheHL = {};
 async function hyperliquid(base, n = 30){
   const c = cacheHL[base]; if (c && Date.now() - c.t < 10 * 6e4) return c.v;
-  const lb = await json("https://stats-data.hyperliquid.xyz/Mainnet/leaderboard");
-  const cart = (lb.leaderboardRows || []).filter(r => +r.accountValue >= 1e6).sort((a, b) => +b.accountValue - +a.accountValue).slice(0, n).map(r => r.ethAddress);
+  // o ranking completo é um arquivo grande (vários MB): a lista das maiores carteiras muda pouco,
+  // então fica guardada no aparelho por 12 h e só as posições (30 consultas pequenas) são buscadas a cada vez
+  let cart = null;
+  try { const g = JSON.parse(localStorage.getItem("liqmap-hl-baleias") || "null"); if (g && Date.now() - g.t < 12 * 36e5 && g.cart.length) cart = g.cart.slice(0, n); } catch (e) {}
+  if (!cart) {
+    const lb = await json("https://stats-data.hyperliquid.xyz/Mainnet/leaderboard");
+    cart = (lb.leaderboardRows || []).filter(r => +r.accountValue >= 1e6).sort((a, b) => +b.accountValue - +a.accountValue).slice(0, 60).map(r => r.ethAddress);
+    try { localStorage.setItem("liqmap-hl-baleias", JSON.stringify({t: Date.now(), cart})); } catch (e) {}
+    cart = cart.slice(0, n);
+  }
   let longUsd = 0, shortUsd = 0, nL = 0, nS = 0, lidas = 0;
   const fila = cart.slice();
   await Promise.all(Array.from({length: 10}, async () => {

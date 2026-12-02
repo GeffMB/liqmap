@@ -134,7 +134,7 @@ async function gerar(){
   ]);
   // baleias × varejo (arquivo baleias.js, carregado sob demanda), em paralelo com o resto
   const carregaBal = new Promise((res, rej) => { if (window.Baleias) return res(window.Baleias);
-    const sc = document.createElement("script"); sc.src = "baleias.js?v=3"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
+    const sc = document.createElement("script"); sc.src = "baleias.js?v=4"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
   const balP = ok(carregaBal.then(B => B.corretoras(s)));
   const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregaBal.then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 25000))]))) : Promise.resolve(null);
   const [h1, h4, d1, w1, prem, fund, oiAg, oiH, lsC, lsT, tk, spotP, fundo] = await Promise.all([
