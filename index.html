@@ -881,7 +881,9 @@ for (const [id, k] of [["avEvV", "v"], ["avEvA", "a"], ["avEvR", "r"], ["avEvM",
 }
 function dispararAlerta(txt){
   somAlerta();
-  enviarCelular("LiqMap — alerta " + cfg.simbolo, txt);
+  // o vigia 24h do Cloudflare já avisa o celular (destacado e fixado no Telegram): o site só manda se o vigia estiver parado
+  const vigiaOk = vigiaInfo && vigiaInfo.fonte === "cloudflare" && Date.now() / 1000 - vigiaInfo.ultimo < 30 * 60;
+  if (!vigiaOk) enviarCelular("LiqMap — alerta " + cfg.simbolo, txt);
   const caixa = el("div", {class: "al"}, "🔔 " + txt + "  ·  " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}));
   const x = el("button", {title: "Fechar"}, "✕"); x.addEventListener("click", () => caixa.remove()); caixa.append(x);
   $("alertas").prepend(caixa); setTimeout(() => caixa.remove(), 120000);

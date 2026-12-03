@@ -1064,6 +1064,7 @@ async function atenderTelegram(env, upd, b){
     return;
   }
   const txt = (msg && msg.text || "").trim();
+  if (!txt) return;   // mensagens de serviço (ex.: "LiqMap fixou uma mensagem"), fotos, figurinhas: não responde nada
   const r = txt.match(/^\/([^\s@\d]+?)(btc|eth|sol|xrp|qnt)?(?:@\w+)?(?:\s+([\s\S]*))?$/i);
   if (!r) return enviar("Não entendi. Envie /ajuda para ver os comandos.");
   let cmd = r[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""), m = r[2] ? r[2].toUpperCase() : null, args = (r[3] || "").trim();
@@ -1582,6 +1583,7 @@ async function atenderConvidado(env, b, c, upd){
     cmd = acao; m = MOEDAS_BOT[x] ? x : null; if (acao === "alerta") args = String(cq.data).split(":").slice(2).join(":");
   } else {
     const txt = (msg && msg.text || "").trim();
+  if (!txt) return;   // mensagens de serviço (ex.: "LiqMap fixou uma mensagem"), fotos, figurinhas: não responde nada
     const r = txt.match(/^\/([^\s@\d]+?)(btc|eth|sol|xrp|qnt)?(?:@\w+)?(?:\s+([\s\S]*))?$/i);
     if (!r) return diga("Não entendi. Envie /ajuda para ver os comandos.");
     cmd = r[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); m = r[2] ? r[2].toUpperCase() : null; args = (r[3] || "").trim();
