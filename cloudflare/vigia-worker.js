@@ -1054,7 +1054,7 @@ async function atenderTelegram(env, upd, b){
     }
     if (acao === "deli") { const n = (b.bu.ind || []).length; b.bu.ind = (b.bu.ind || []).filter(a => a.id !== id);
       if (b.bu.ind.length === n) return enviar("Esse alerta já não existe."); await salvarBotU(env, b.gid, b.bu); return enviar("🗑 Alerta de indicador apagado."); }
-    if (MOEDAS_BOT[m]) return comando(env, b, acao, m, "");
+    if (MOEDAS_BOT[m]) return comando(env, b, acao, m, /^(alerta|comprei|vendi)$/.test(acao) ? String(cq.data).split(":").slice(2).join(":") : "");
     return;
   }
   const txt = (msg && msg.text || "").trim();
@@ -1081,6 +1081,7 @@ async function comando(env, b, cmd, m, args){
     b.bu.ops = {pos: {}, hist: []}; await salvarBotU(env, b.gid, b.bu); return enviar("🗑 Diário de operações zerado (as linhas do gráfico continuam)."); }
   const precisa = {preco: "preço", alerta: "alerta", fundo: "painel de fundo", relatorio: "relatório", grafico: "gráfico", analise: "análise", comprei: "registro de compra", vendi: "registro de venda"}[cmd];
   if (!precisa) return enviar("Comando desconhecido. Envie /ajuda para ver os comandos.");
+  if (!m && args && (cmd === "alerta" || cmd === "comprei" || cmd === "vendi")) return enviar(...await pedirMoeda(cmd, args));
   if (!m) return enviar("Escolha a moeda para o " + precisa + (cmd === "alerta" ? " (depois envie, por exemplo, /alertaETH 1700)" : cmd === "comprei" || cmd === "vendi" ? " (depois envie, por exemplo, /" + cmd + "ETH 1700 0.5)" : "") + ":", botoesMoeda(cmd === "comprei" || cmd === "vendi" ? "preco" : cmd, cmd === "fundo" ? ["BTC", "ETH"] : undefined));
   if (cmd === "preco") return enviar(await textoPreco(m, b.dados), atalhos(m));
   if (cmd === "grafico") return enviarGrafico(m, args, b.dados);
@@ -1569,7 +1570,7 @@ async function atenderConvidado(env, b, c, upd){
     await tg("answerCallbackQuery", {callback_query_id: cq.id});
     const [acao, x, id] = String(cq.data || "").split(":");
     if (acao === "gdel") { c.alertas = (c.alertas || []).filter(a => a.id !== id); await salvar(); return diga("🗑 Alerta apagado."); }
-    cmd = acao; m = MOEDAS_BOT[x] ? x : null;
+    cmd = acao; m = MOEDAS_BOT[x] ? x : null; if (acao === "alerta") args = String(cq.data).split(":").slice(2).join(":");
   } else {
     const txt = (msg && msg.text || "").trim();
     const r = txt.match(/^\/([^\s@\d]+?)(btc|eth|sol|xrp|qnt)?(?:@\w+)?(?:\s+([\s\S]*))?$/i);
@@ -1594,6 +1595,7 @@ async function atenderConvidado(env, b, c, upd){
   }
   const precisa = {preco: "preço", alerta: "alerta", fundo: "painel de fundo", relatorio: "relatório", grafico: "gráfico"}[cmd];
   if (!precisa) return diga("Esse comando não está disponível para convidados. Envie /ajuda para ver o que você pode usar.");
+  if (!m && args && cmd === "alerta") return diga(...(await pedirMoeda(cmd, args)).map((x, i) => i ? Object.assign({}, x, para) : x));
   if (!m) return diga("Escolha a moeda:", Object.assign(botoesMoeda(cmd === "alerta" ? "preco" : cmd, cmd === "fundo" ? ["BTC", "ETH"] : undefined)));
   const atal = {reply_markup: {inline_keyboard: atalhos(m).reply_markup.inline_keyboard.map(l => l.filter(x => !x.callback_data.startsWith("analise")))}};
   if (cmd === "preco") return diga(await textoPreco(m, dados), atal);
@@ -1946,4 +1948,17 @@ async function linhaDemanda(){
     const bt = v => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v)).toLocaleString("pt-BR") + " BTC";
     const leit = u[2] < 0 ? (u[1] > 0 ? "demanda voltando (perto de fundos, historicamente)" : "demanda fraca, fase de baixa") : (u[1] < 0 ? "demanda perdendo força (atenção a topo)" : "demanda forte, fase de alta");
     return `- Demanda aparente do BTC: 30 dias ${bt(u[1])} · 1 ano ${bt(u[2])} (há 30 dias ${bt(a30[2])}) → ${leit}`; } catch (e) { return null; }
+}
+
+// "/alerta 1700" sem a moeda: em vez de perder o preço, pergunta a moeda com botões que já levam o preço junto
+// (e destaca a moeda cujo preço atual está mais perto do valor digitado)
+async function pedirMoeda(cmd, args){
+  const v = parseFloat(String(args.split(/\s+/)[0]).replace(/\./g, "").replace(",", ".")), ctx = await pega(hlCtx());
+  let melhor = null;
+  if (ctx && v > 0 && !/%$/.test(args.split(/\s+/)[0])) { let dm = Infinity;
+    for (const m of Object.keys(MOEDAS_BOT)) { const px = ctx[MOEDAS_BOT[m].hl] && +ctx[MOEDAS_BOT[m].hl].markPx; if (!px) continue; const d = Math.abs(Math.log(v / px)); if (d < dm) { dm = d; melhor = m; } }
+    if (dm > 0.5) melhor = null; }
+  const arg = args.slice(0, 64 - cmd.length - 5);
+  const bot = Object.keys(MOEDAS_BOT).map(m => ({text: (m === melhor ? "⭐ " : "") + m, callback_data: cmd + ":" + m + ":" + arg}));
+  return [`De qual moeda é o ${cmd === "alerta" ? "alerta" : "registro"} "${args}"?${melhor ? ` (pelo preço, parece ${melhor})` : ""}\nDica: na próxima, envie junto, por exemplo /${cmd}${melhor || "ETH"} ${args}`, {reply_markup: {inline_keyboard: [bot]}}];
 }
