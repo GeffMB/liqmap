@@ -236,7 +236,12 @@ async function candles(simb, desde) {
 
 // Telegram do usuário (bot próprio), lido dos ajustes sincronizados; vale para todos os avisos
 let TG = null;
-async function ntfy(topico, titulo, txt, link = "https://geffmb.github.io/liqmap/", tags = "bell,chart_with_upwards_trend") {
+async function ntfy(topico, titulo, txt, link = "https://geffmb.github.io/liqmap/", tags = "bell,chart_with_upwards_trend", alertaLinha = false) {
+  if (alertaLinha && TG) {   // alerta das linhas do gráfico: mensagem destacada, sempre com som, e fixada no topo do chat
+    if (topico) await fetch("https://ntfy.sh/" + encodeURIComponent(topico) + "?" + new URLSearchParams({title: titulo, priority: "high", tags, click: link}), {method: "POST", body: txt}).catch(() => {});
+    await alertaDestacado(TG.chat, "ALERTA DE LINHA", txt, "A linha foi desligada no gráfico. /alertas para ver as que continuam ligadas.");
+    return;
+  }
   const envios = [];
   if (topico) {
     const q = new URLSearchParams({title: titulo, priority: "high", tags, click: link});
@@ -302,7 +307,7 @@ async function vigiar(env, quando, forcarStatus = false) {
 
   for (const a of avisos) {
     console.log("ALERTA:", a);
-    if (cfg.ntfy || TG) await ntfy(cfg.ntfy, "LiqMap — alerta 24h", a).catch(e => console.log("ntfy", e.message));
+    if (cfg.ntfy || TG) await ntfy(cfg.ntfy, "LiqMap — alerta 24h", a, undefined, undefined, true).catch(e => console.log("ntfy", e.message));
   }
 
   // ---------- carteiras rastreadas (Hyperliquid) ----------
@@ -483,6 +488,7 @@ const AJUDA = `🤖 LiqMap — comandos (troque ETH por BTC, SOL, XRP ou QNT)
 /operacoes — posições abertas, resultado e mês
 
 ⚙️ /silenciar e /retomar — pausa ou volta os avisos automáticos
+🔈 /som — avisos automáticos com ou sem som (os ALERTAS sempre tocam e ficam fixados no topo)
 👥 /convidar — link para outra pessoa usar o bot · /convidados — lista e remover
 
 Automáticos: resumo às 8h, fechamento da semana (domingo 21h), Painel de fundo mudando de faixa, movimentos bruscos, liquidações em massa, notícias importantes, emissão grande de stablecoins, funding e open interest extremos e fluxo diário dos ETFs.`;
@@ -1073,6 +1079,7 @@ async function comando(env, b, cmd, m, args){
   if (cmd === "noticias" || cmd === "news") return enviar(await textoNoticias());
   if (cmd === "mapa") { if (!m) return enviar("Escolha a moeda do mapa:", botoesMoeda("mapa", MOEDAS_LIQ)); if (!MOEDAS_LIQ.includes(m)) return enviar("O mapa do bot existe para BTC, ETH, SOL e XRP."); return enviar(await textoMapa(m), atalhos(m)); }
   if (cmd === "convidados" || cmd === "remover") { const l = listaConvidados(b.bu); return enviar(l.txt, l.extra || {}); }
+  if (cmd === "som") { b.bu.somTudo = !b.bu.somTudo; await salvarBotU(env, b.gid, b.bu); return enviar(b.bu.somTudo ? "🔊 Todos os avisos chegam com som." : "🔈 Só os ALERTAS (linha, indicador) chegam com som; resumo, notícias, liquidações e outros avisos chegam em silêncio. /som para mudar."); }
   if (cmd === "silenciar" || cmd === "retomar") { b.bu.auto = cmd === "retomar"; await salvarBotU(env, b.gid, b.bu); return enviar(cmd === "retomar" ? "🔔 Avisos automáticos ligados." : "🔕 Avisos automáticos pausados. Os alertas de linha e de indicador continuam. Use /retomar para voltar."); }
   if (cmd === "alertas") { const l = await listarAlertas(b.dados, m, b.bu); return enviar(l.txt, l.extra || {}); }
   if (cmd === "carteiras") return enviar(await textoCarteiras(b.dados));
@@ -1121,7 +1128,8 @@ async function automaticosBot(env, b, agoraS){
   // alertas de preço dos convidados (a cada minuto)
   try { feitos.push(...await verificarConvidados(env, b)); } catch (e) { console.log("convidados", e.message); }
   const destinos = [...(bu.auto !== false ? [TG.chat] : []), ...(bu.convidados || []).filter(c => c.auto !== false).map(c => c.chat)];
-  const paraTodos = async (txt, extra = {}, soDono = "") => { for (const ch of destinos) { try { await enviar(String(ch) === String(TG.chat) && soDono ? txt + soDono : txt, Object.assign({}, extra, {chat_id: ch})); } catch (e) {} } };
+  const comSom = ch => String(ch) === String(TG.chat) ? !!bu.somTudo : !!((bu.convidados || []).find(c => String(c.chat) === String(ch)) || {}).somTudo;
+  const paraTodos = async (txt, extra = {}, soDono = "") => { for (const ch of destinos) { try { await enviar(String(ch) === String(TG.chat) && soDono ? txt + soDono : txt, Object.assign({}, extra, {chat_id: ch}, comSom(ch) ? {} : {disable_notification: true})); } catch (e) {} } };
   if (destinos.length) {
     // 1) resumo da manhã, a partir das 8h (horário de Brasília)
     if (bot.resumo !== hoje && +p.hour >= 8 && +p.hour < 12) {
@@ -1278,7 +1286,7 @@ async function verificarInd(env, b, agoraS){
     if (a.tipo === "ifr") { const r = rsiB(v.map(x => x.c)); if (a.dir > 0 ? r >= a.lim : r <= a.lim) disparou = `IFR ${NOME_TF[a.iv]} chegou em ${f2(r, 1)}`; }
     else if (a.tipo === "fecha") { const k = v[v.length - 2]; if (k && k.t + a.iv * 6e4 > a.criado && (a.dir > 0 ? k.c > a.lim : k.c < a.lim)) disparou = `vela ${NOME_TF[a.iv]} fechou em ${P(k.c)}, ${a.dir > 0 ? "acima" : "abaixo"} de ${P(a.lim)}`; }
     else { const e = estadoInd(a, v); if (e && e !== a.ant) disparou = a.tipo === "macd" ? `MACD ${NOME_TF[a.iv]} cruzou para ${e > 0 ? "cima" : "baixo"}` : `preço ${e > 0 ? "recuperou" : "perdeu"} a ${a.tipo === "mms200" ? "MMS200" : "MME21"} ${NOME_TF[a.iv]}`; }
-    if (disparou) { await enviar(`🔔 ${a.m}: ${disparou} (preço ${P(p)}).`, atalhos(a.m)); feitos.push(a.m + " " + a.tipo); }
+    if (disparou) { await alertaDestacado(TG.chat, "ALERTA DE INDICADOR", `${a.m}: ${disparou} (preço ${P(p)})`, "Esse alerta foi apagado. /alertas para ver os que continuam.", atalhos(a.m)); feitos.push(a.m + " " + a.tipo); }
     else ficam.push(a);
   }
   if (feitos.length) { b.bu.ind = ficam; await salvarBotU(env, b.gid, b.bu); }
@@ -1502,6 +1510,7 @@ const AJUDA_CONVIDADO = `🤖 LiqMap — bem-vindo! (troque BTC por ETH, SOL, XR
 
 Avisos automáticos: resumo às 8h, fechamento da semana (domingo 21h), Painel de fundo mudando de faixa, movimentos bruscos, liquidações em massa, notícias importantes, stablecoins, funding e open interest extremos e fluxo dos ETFs.
 /silenciar e /retomar — pausa ou volta os avisos automáticos
+/som — avisos automáticos com ou sem som (seus alertas sempre tocam)
 /sair — deixar de usar o bot
 
 Não é recomendação de investimento.`;
@@ -1584,6 +1593,7 @@ async function atenderConvidado(env, b, c, upd){
   if (cmd === "liq" || cmd === "liquidacoes") return diga(await textoLiq(m && MOEDAS_LIQ.includes(m) ? m : null));
   if (cmd === "noticias" || cmd === "news") return diga(await textoNoticias());
   if (cmd === "mapa") { if (!m) return diga("Escolha a moeda do mapa:", botoesMoeda("mapa", MOEDAS_LIQ)); if (!MOEDAS_LIQ.includes(m)) return diga("O mapa do bot existe para BTC, ETH, SOL e XRP."); return diga(await textoMapa(m)); }
+  if (cmd === "som") { c.somTudo = !c.somTudo; await salvar(); return diga(c.somTudo ? "🔊 Todos os avisos chegam com som." : "🔈 Só os seus alertas de preço chegam com som; os outros avisos chegam em silêncio. /som para mudar."); }
   if (cmd === "silenciar" || cmd === "retomar") { c.auto = cmd === "retomar"; await salvar(); return diga(cmd === "retomar" ? "🔔 Avisos automáticos ligados." : "🔕 Avisos automáticos pausados (seus alertas de preço continuam). /retomar para voltar."); }
   if (cmd === "sair") { if (args.toLowerCase() !== "sim") return diga("Para deixar de usar o bot (seus alertas serão apagados), envie: /sair sim");
     b.bu.convidados = b.bu.convidados.filter(x => x !== c); await salvar(); await enviar(`👥 ${c.nome || "Um convidado"} saiu do bot.`); return diga("Até mais! Se quiser voltar, peça um novo convite."); }
@@ -1628,7 +1638,7 @@ async function verificarConvidados(env, b){
     for (const a of c.alertas) {
       const v = (velas[a.m] || []).filter(k => k.t + 6e4 > (a.criado || 0));
       const toque = v.find(k => k.l <= a.p && k.h >= a.p);
-      if (toque) { try { await enviar(`🔔 ${a.m} chegou em ${P(a.p)}${a.nota ? ' — "' + a.nota + '"' : ""}. Agora: ${P(v[v.length - 1].c)}.`, {chat_id: c.chat}); } catch (e) {} feitos.push("convidado " + a.m); mudou = true; }
+      if (toque) { try { await alertaDestacado(c.chat, "ALERTA DE PREÇO", `${a.m} chegou em ${P(a.p)}${a.nota ? ' — "' + a.nota + '"' : ""}. Agora: ${P(v[v.length - 1].c)}`, "Esse alerta foi apagado. /alertas para ver os que continuam."); } catch (e) {} feitos.push("convidado " + a.m); mudou = true; }
       else ficam.push(a);
     }
     c.alertas = ficam;
@@ -1961,4 +1971,14 @@ async function pedirMoeda(cmd, args){
   const arg = args.slice(0, 64 - cmd.length - 5);
   const bot = Object.keys(MOEDAS_BOT).map(m => ({text: (m === melhor ? "⭐ " : "") + m, callback_data: cmd + ":" + m + ":" + arg}));
   return [`De qual moeda é o ${cmd === "alerta" ? "alerta" : "registro"} "${args}"?${melhor ? ` (pelo preço, parece ${melhor})` : ""}\nDica: na próxima, envie junto, por exemplo /${cmd}${melhor || "ETH"} ${args}`, {reply_markup: {inline_keyboard: [bot]}}];
+}
+
+// alerta disparado: mensagem bem destacada (o Telegram não tem cor de texto; usamos negrito, sirenes e 🔴),
+// sempre com som, e FIXADA no topo do chat para não se perder no meio dos outros avisos
+const escHTML = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+async function alertaDestacado(chat, tipo, txt, rodape, extra = {}){
+  const corpo = `🚨🚨🚨 <b>${escHTML(tipo)}</b> 🚨🚨🚨\n\n🔴 <b>${escHTML(txt)}</b>\n\n<i>${escHTML(rodape)}</i>`;
+  const r = await tg("sendMessage", Object.assign({chat_id: chat, text: corpo, parse_mode: "HTML", disable_web_page_preview: true}, extra));
+  if (r && r.ok) await tg("pinChatMessage", {chat_id: chat, message_id: r.result.message_id, disable_notification: true}).catch(() => {});
+  return r;
 }
