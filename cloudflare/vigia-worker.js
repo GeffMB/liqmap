@@ -305,9 +305,13 @@ async function vigiar(env, quando, forcarStatus = false) {
     if (mudou) { dados[k] = JSON.stringify(desenhos); mudouSync = true; }
   }
 
+  // convidados que você liberou recebem também os alertas das SUAS linhas (/convidados → botão 🔔)
+  let compartilhar = [];
+  if (avisos.length && TG) { try { compartilhar = (((await conteudo(g, "liqmap-bot-usuario.json")) || {}).convidados || []).filter(c => c.linhasDono); } catch (e) {} }
   for (const a of avisos) {
     console.log("ALERTA:", a);
     if (cfg.ntfy || TG) await ntfy(cfg.ntfy, "LiqMap — alerta 24h", a, undefined, undefined, true).catch(e => console.log("ntfy", e.message));
+    for (const c of compartilhar) await alertaDestacado(c.chat, "ALERTA DE LINHA", a, "Linha do gráfico do LiqMap compartilhada com você.").catch(e => console.log("convidado", e.message));
   }
 
   // ---------- carteiras rastreadas (Hyperliquid) ----------
@@ -1053,6 +1057,10 @@ async function atenderTelegram(env, upd, b){
     await tg("answerCallbackQuery", {callback_query_id: cq.id});
     const [acao, m, id] = String(cq.data || "").split(":");
     if (acao === "crm") return removerConvidado(env, b, m);
+    if (acao === "cln") { const c = (b.bu.convidados || []).find(x => String(x.chat) === String(m)); if (!c) return enviar("Convidado não encontrado.");
+      c.linhasDono = !c.linhasDono; await salvarBotU(env, b.gid, b.bu);
+      if (c.linhasDono) await enviar("🔔 A partir de agora você também recebe os alertas das linhas do gráfico do LiqMap (quem te convidou escolheu compartilhar). Eles chegam em destaque e ficam fixados no topo.", {chat_id: c.chat}).catch(() => {});
+      const l = listaConvidados(b.bu); return enviar(`${c.linhasDono ? "🔔" : "🔕"} ${c.nome || "Convidado"} ${c.linhasDono ? "passa a receber" : "não recebe mais"} os seus alertas de linha.\n\n` + l.txt, l.extra || {}); }
     if ((acao === "off" || acao === "del") && MOEDAS_BOT[m]) {
       const ok = await mexerDesenhos(env, MOEDAS_BOT[m].s, ds => { const i = ds.findIndex(d => d.id === id); if (i < 0) return false;
         if (acao === "del") { MARCAR_APAGADOS.push(ds[i].id); ds.splice(i, 1); } else { ds[i].alerta = false; ds[i].mod = Date.now(); } return true; });
@@ -1549,8 +1557,11 @@ O convidado vê preço, gráfico, Painel de fundo e relatório, recebe os avisos
 function listaConvidados(bu){
   const l = bu.convidados || [];
   if (!l.length) return {txt: "Nenhum convidado. Crie um convite com /convidar"};
-  return {txt: "👥 Convidados:\n\n" + l.map((c, i) => `${i + 1}. ${c.nome || "sem nome"} — desde ${c.desde.split("-").reverse().join("/")} · ${(c.alertas || []).length} alerta(s)${c.auto === false ? " · avisos pausados" : ""}`).join("\n"),
-    extra: {reply_markup: {inline_keyboard: l.map((c, i) => [{text: `🗑 Remover ${i + 1}. ${c.nome || ""}`.trim(), callback_data: "crm:" + c.chat}])}}};
+  return {txt: "👥 Convidados:\n\n" + l.map((c, i) => `${i + 1}. ${c.nome || "sem nome"} — desde ${c.desde.split("-").reverse().join("/")} · ${(c.alertas || []).length} alerta(s) próprio(s)${c.linhasDono ? " · recebe seus alertas de linha" : ""}${c.auto === false ? " · avisos pausados" : ""}`).join("\n") +
+      "\n\nToque em 🔕/🔔 para escolher quem recebe os alertas das linhas que VOCÊ coloca no gráfico.",
+    extra: {reply_markup: {inline_keyboard: l.map((c, i) => [
+      {text: `${c.linhasDono ? "🔔 Recebe" : "🔕 Não recebe"} seus alertas de linha`, callback_data: "cln:" + c.chat},
+      {text: `🗑 Remover ${i + 1}. ${c.nome || ""}`.trim(), callback_data: "crm:" + c.chat}])}}};
 }
 async function entrarConvite(env, b, chat, de, arg){
   const cod = String(arg || "").trim().toUpperCase();
