@@ -80,8 +80,8 @@ function secaoConferencia(sf, x){
     else L.push(`- Funding (por 8h): ${txt}`); }
   // open interest
   if (sf.oi && sf.oi.var24 != null) { const v2 = sf.oi.var24, por = Object.entries(sf.oi.por || {}).map(([k, v]) => `${k} ${pc(v.var24, 1)}`).join(" · ");
-    if (x.oi24 != null) { const mesma = Math.sign(x.oi24) === Math.sign(v2) || (Math.abs(x.oi24) < 1 && Math.abs(v2) < 1);
-      item(mesma ? 2 : Math.abs(x.oi24 - v2) < 3 ? 1 : 0, `Open interest 24h: site/Binance ${pc(x.oi24, 2)} · somado das corretoras ${pc(v2, 2)} (${us(sf.oi.usd)}; ${por})`); }
+    if (x.oi24 != null) { const a = x.oi24usd != null ? x.oi24usd : x.oi24, mesma = Math.sign(a) === Math.sign(v2) || (Math.abs(a) < 1 && Math.abs(v2) < 1);
+      item(mesma ? 2 : Math.abs(a - v2) < 3 ? 1 : 0, `Open interest 24h (em dólar): site/Binance ${pc(a, 2)}${x.oi24usd != null ? ` (em ETH/BTC: ${pc(x.oi24, 2)})` : ""} · somado das corretoras ${pc(v2, 2)} (${us(sf.oi.usd)}; ${por})`); }
     else L.push(`- Open interest somado: ${us(sf.oi.usd)} · 24h ${pc(v2, 2)} (${por})`); }
   // liquidações
   if (sf.liq) { const f = q => { const t = q.l + q.s; return `${us(t)}${t ? ` (${Math.round(q.l / t * 100)}% longs)` : ""}`; };
@@ -376,8 +376,10 @@ async function gerar(){
     let lq = null; try { const a = JSON.parse(localStorage.getItem("liqmap-liqs-" + s) || "[]").filter(x => agora - x.t < DIA); if (a.length) lq = {l: a.filter(x => x.l).reduce((t, x) => t + x.u, 0), s: a.filter(x => !x.l).reduce((t, x) => t + x.u, 0)}; } catch (e) {}
     const fundM = fund && fund.length ? fund.reduce((a, x) => a + +x.fundingRate, 0) / fund.length * 100 : null;
     const oi24 = oiAg && oiH && oiH.length ? (+oiAg.openInterest / +oiH[0].sumOpenInterest - 1) * 100 : null;
+    // em dólar também: a 2ª fonte (Coinalyze) soma em dólar, então a comparação tem de ser na mesma unidade
+    const oi24usd = oiAg && oiH && oiH.length && +oiH[0].sumOpenInterestValue && preco ? (+oiAg.openInterest * preco / +oiH[0].sumOpenInterestValue - 1) * 100 : null;
     const fundoN = fundo && fundo.out ? fundo.out.filter(x => x.st === 2).length : null, fundoT = fundo && fundo.out ? fundo.out.length : 10;
-    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, lq, mapa, fundoN, fundoT}));
+    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, oi24usd, lq, mapa, fundoN, fundoT}));
   } catch (e) { L.push("10) CONFERÊNCIA COM SEGUNDA FONTE: erro (" + e.message + ")"); }
   L.push("");
   L.push("Observação: estimativas e indicadores técnicos; não é recomendação de investimento.");
