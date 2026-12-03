@@ -104,6 +104,7 @@ def diag_bot():
     ops = u.get("ops") or {}
     print("Bot (seus dados): alertas de indicador", len(u.get("ind") or []), "| tipos", [a.get("m", "") + " " + a.get("tipo", "") for a in u.get("ind") or []],
           "| automáticos", "pausados" if u.get("auto") is False else "ligados",
+          "| convidados", len(u.get("convidados") or []), "| recebem seus alertas de linha", sum(1 for c in (u.get("convidados") or []) if c.get("linhasDono")),
           "| posições abertas no diário", sum(1 for p in (ops.get("pos") or {}).values() if p.get("q")), "| operações fechadas", len(ops.get("hist") or []))
 
 
