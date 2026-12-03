@@ -162,3 +162,24 @@ if __name__ == "__main__":
         diag_conferir()
     except Exception as e:
         print("diag conferir erro:", e)
+
+
+def diag_bot_linhas():
+    """Linhas criadas pelo bot (id começando com t) que estão na nuvem agora."""
+    g = gh("/gists/" + achar_gist())
+    pac = conteudo(g, ARQ_SYNC) or {}
+    for k, v in sorted((pac.get("dados") or {}).items()):
+        if not k.startswith("liqmap-des-"):
+            continue
+        ds = json.loads(v or "[]")
+        bot = [d for d in ds if str(d.get("id", "")).startswith("t")]
+        print("linhas do bot em", k, len(bot), [(time.strftime("%d/%m %H:%M", time.gmtime((d.get("mod") or 0) / 1000)), "alerta" if d.get("alerta") else "sem alerta") for d in bot])
+    print("apagados registrados:", len(pac.get("apagados") or {}), sorted(time.strftime("%d/%m %H:%M", time.gmtime(t / 1000)) for t in (pac.get("apagados") or {}).values())[-8:])
+    print("pacote atualizado (UTC):", time.strftime("%d/%m %H:%M", time.gmtime((pac.get("atualizado") or 0) / 1000)))
+
+
+if __name__ == "__main__":
+    try:
+        diag_bot_linhas()
+    except Exception as e:
+        print("diag linhas do bot erro:", e)
