@@ -139,7 +139,7 @@ async function gerar(){
   const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregaBal.then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 25000))]))) : Promise.resolve(null);
   const [h1, h4, d1, w1, prem, fund, oiAg, oiH, lsC, lsT, tk, spotP, fundo] = await Promise.all([
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1h&limit=500`)), ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=4h&limit=500`)),
-    ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1d&limit=500`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1w&limit=500`)),
+    ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1d&limit=500`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1w&limit=1000`)),
     ok(J(`${fapi}/fapi/v1/premiumIndex?symbol=${s}`)), ok(J(`${fapi}/fapi/v1/fundingRate?symbol=${s}&limit=9`)),
     ok(J(`${fapi}/fapi/v1/openInterest?symbol=${s}`)), ok(J(`${fapi}/futures/data/openInterestHist?symbol=${s}&period=1h&limit=25`)),
     ok(J(`${fapi}/futures/data/globalLongShortAccountRatio?symbol=${s}&period=5m&limit=1`)), ok(J(`${fapi}/futures/data/topLongShortPositionRatio?symbol=${s}&period=5m&limit=1`)),
@@ -169,6 +169,8 @@ async function gerar(){
   L.push("2) TENDÊNCIA E MOMENTO (médias, IFR e MACD por tempo gráfico; MACD 12/26/9)");
   L.push(linhaTF("1 hora", H1)); L.push(linhaTF("4 horas", H4)); L.push(linhaTF("Diário", D1)); L.push(linhaTF("Semanal (spot)", W1));
   if (W1 && W1.length >= 200) { const m = sma(W1.map(x => x.c), 200); L.push(`- Média de 200 semanas: ${P(m)} → preço ${pc((preco / m - 1) * 100)} em relação a ela`); }
+  if (W1 && W1.length >= 350) { const m = sma(W1.map(x => x.c), 350); L.push(`- Média de 350 semanas: ${P(m)} → preço ${pc((preco / m - 1) * 100)} em relação a ela (média de ciclo bem longa; historicamente perto dos fundos mais profundos)`); }
+  else if (W1) L.push(`- Média de 350 semanas: sem histórico suficiente (${W1.length} de 350 semanas)`);
   L.push("");
 
   // 3. níveis

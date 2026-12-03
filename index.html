@@ -259,6 +259,7 @@ button,select,input{font:inherit;color:inherit}
   <label>Média do volume (candles) <input id="mediaVol" type="number" min="20" step="1" value="610"></label>
   <label>Médias exponenciais MME (períodos) <input id="mmPer" type="text" value="9, 21" style="width:110px" placeholder="ex.: 9, 21"></label>
   <label>Médias simples MMS (períodos) <input id="mmsPer" type="text" value="200" style="width:110px" placeholder="ex.: 200"></label>
+  <label>Médias de ciclo (semanas) <input id="mmsemPer" type="text" value="200, 350" style="width:110px" placeholder="ex.: 200, 350"></label>
   <h4 style="margin-top:12px">Calculadora de posição</h4>
   <label>Capital da conta (US$) <input id="conta" type="number" min="1" step="100" value="1000"></label>
   <label>Risco por operação (%) <input id="riscoPct" type="number" min="0.1" max="100" step="0.1" value="1"></label>
@@ -392,6 +393,7 @@ const INDICADORES = [
   {id: "oi",    nome: "Open Interest",          desc: "contratos em aberto (USD)",          padrao: false},
   {id: "hv",    nome: "Velas por volume (heatmap)", desc: "pinta os candles pela força do volume", padrao: false},
   {id: "mm",    nome: "Médias móveis (MM)",     desc: "períodos e tipo em Ajustes",         padrao: false},
+  {id: "mmsem", nome: "Médias de ciclo (200 e 350 semanas)", desc: "MMS semanais de longo prazo, desenhadas em qualquer tempo gráfico", padrao: false},
   {id: "agr",   nome: "Agressão de mercado",    desc: "volume de compra × venda agressiva por candle", padrao: false},
   {id: "mvrv",  nome: "MVRV (on-chain)",        desc: "valor de mercado ÷ valor realizado · diário (CoinMetrics)", padrao: false},
   {id: "rsi",   nome: "IFR / RSI",              desc: "força relativa: 70 sobrecompra, 30 sobrevenda", padrao: false},
@@ -407,7 +409,7 @@ if (cfgSalva.mmTipo && cfgSalva.mmsPer === undefined) {
   if (cfgSalva.mmTipo === "s") { cfgSalva.mmsPer = cfgSalva.mmPer; cfgSalva.mmPer = "9, 21"; } else cfgSalva.mmsPer = "";
   delete cfgSalva.mmTipo;
 }
-const cfg = Object.assign({simbolo: "BTCUSDT", tf: "15m", barras: 1000, filtro: 1, auto: 15, mediaVol: 610, mapaNivel: "forte", baleiaMin: 0, conta: 1000, riscoPct: 1, alav: 10, lado: false, mmPer: "9, 21", mmsPer: "200", rsiPer: 14, macdPer: "12, 26, 9", pesos: PESOS_PADRAO.slice(), heat: true}, cfgSalva);
+const cfg = Object.assign({simbolo: "BTCUSDT", tf: "15m", barras: 1000, filtro: 1, auto: 15, mediaVol: 610, mapaNivel: "forte", baleiaMin: 0, conta: 1000, riscoPct: 1, alav: 10, lado: false, mmPer: "9, 21", mmsPer: "200", mmsemPer: "200, 350", rsiPer: 14, macdPer: "12, 26, 9", pesos: PESOS_PADRAO.slice(), heat: true}, cfgSalva);
 if (!SIMBOLOS.includes(cfg.simbolo)) cfg.simbolo = "BTCUSDT";
 if (cfg.derivMin === undefined) cfg.derivMin = matchMedia("(max-width: 760px)").matches;   // celular: painel de derivativos começa recolhido
 if (!TFS.includes(cfg.tf)) cfg.tf = "15m";
@@ -1376,6 +1378,43 @@ function aplicarIndicadores(){
   assinatura = "";
   atualizarLegenda();
 }
+// ---------- médias de ciclo: MMS de 200 e 350 SEMANAS (velas semanais do spot da Binance) ----------
+// Cada candle do gráfico recebe o valor da média da semana em que ele está, então a linha aparece igual no 15m, 4h, diário…
+const CORES_SEM = ["#7e57c2", "#e65100", "#00897b"];
+let semanal = null, semanalSimb = "", semanalQuando = 0, semanalCarregando = false, sSem = [];
+async function carregarSemanal(){
+  if (!cfg.ind.mmsem || semanalCarregando) return;
+  if (semanal && semanalSimb === cfg.simbolo && Date.now() - semanalQuando < 6 * 36e5) return;
+  semanalCarregando = true; const simb = cfg.simbolo;
+  try {
+    let kl;
+    if (DEMO) kl = dadosDemo(simb, "1w", 500).kl.map(k => ({t: k.t, c: k.c}));
+    else { const r = await fetch("https://data-api.binance.vision/api/v3/klines?symbol=" + simb + "&interval=1w&limit=1000"); kl = (await r.json()).map(k => ({t: +k[0], c: +k[4]})); }
+    if (cfg.simbolo === simb) { semanal = kl; semanalSimb = simb; semanalQuando = Date.now(); preencherSemanal(); atualizarLegenda(); }
+  } catch (e) { console.log("semanal", e); }
+  finally { semanalCarregando = false; }
+}
+function mediasSemanais(){
+  if (!cfg.ind.mmsem || !semanal || semanalSimb !== cfg.simbolo || !velas.length) return [];
+  const ks = semanal.slice(), ult = velas[velas.length - 1];
+  if (ks.length && ult.close) ks[ks.length - 1] = Object.assign({}, ks[ks.length - 1], {c: ult.close});   // semana atual com o preço de agora
+  const sem = ms => ms - ((Math.floor(ms / 864e5) + 3) % 7) * 864e5 - (ms % 864e5);   // segunda-feira 00:00 UTC
+  const idx = new Map(ks.map((k, i) => [sem(k.t), i])), acum = []; let s = 0; ks.forEach(k => { s += k.c; acum.push(s); });
+  return periodosMM(cfg.mmsemPer).slice(0, 3).map((n, j) => {
+    const media = i => i >= n - 1 ? (acum[i] - (i >= n ? acum[i - n] : 0)) / n : null;
+    const dados = []; for (const v of velas) { const i = idx.get(sem(v.time * 1000)); const m = i != null ? media(i) : null; if (m != null) dados.push({time: v.time, value: m}); }
+    return {n, cor: CORES_SEM[j], dados, atual: media(ks.length - 1), falta: ks.length < n ? n - ks.length : 0};
+  });
+}
+function preencherSemanal(){
+  if (!chart) return;
+  const ms = mediasSemanais();
+  while (sSem.length > ms.length) chart.removeSeries(sSem.pop());
+  while (sSem.length < ms.length) sSem.push(chart.addLineSeries({lineWidth: 2, priceLineVisible: false, crosshairMarkerVisible: false, lastValueVisible: true}));
+  ms.forEach((m, i) => { sSem[i].applyOptions({color: m.cor, title: m.n + "s", lineStyle: LWC.LineStyle.Solid}); sSem[i].setData(m.dados); });
+  mediasSemAtuais = ms;
+}
+let mediasSemAtuais = [];
 let sMM = [];
 function preencherMM(){
   const mms = ind ? ind.mms : [];
@@ -1393,6 +1432,7 @@ function preencherSeries(){
   sVol.setData(ind.vol);
   sVwap.setData(ind.vwap);
   preencherMM();
+  preencherSemanal(); carregarSemanal();
   // todos os painéis recebem um ponto por candle (vazio onde não há dado), senão a sincronia por índice
   // desalinha os gráficos — ex.: Open Interest só tem ~30 dias e puxava o gráfico para candles antigos
   for (const [id, p] of Object.entries(paineis)) { p.serie.setData(completar(ind[id])); if (p.serie2) p.serie2.setData(completar(ind[id + "V"])); if (p.serie3) p.serie3.setData(completar(ind[id + "S"])); }
@@ -1603,6 +1643,12 @@ function atualizarLegenda(param){
     const mm = [];
     ind.mms.forEach((m, j) => { const pt = m.dados.find(x => x.time === k.time); mm.push(el("span", {class: "v"}, "  " + (m.tipo === "s" ? "MMS " : "MME ") + m.n + " "), el("b", {style: "color:" + m.cor}, pt ? pr(pt.value) : "—")); });
     linhas.push(el("div", {}, ...mm));
+  }
+  if (cfg.ind.mmsem && mediasSemAtuais.length) {
+    const ps = [];
+    mediasSemAtuais.forEach(m => { const pt = m.dados.find(x => x.time === k.time);
+      ps.push(el("span", {class: "v"}, "  MMS " + m.n + " sem. "), el("b", {style: "color:" + m.cor}, m.falta ? `faltam ${m.falta} semanas de histórico` : pt ? pr(pt.value) + " (" + ((k.close / pt.value - 1) * 100).toFixed(1).replace(".", ",") + "%)" : "—")); });
+    linhas.push(el("div", {}, ...ps));
   }
   if (extra.length) linhas.push(el("div", {}, ...extra));
   leg.replaceChildren(...linhas);
@@ -1958,7 +2004,7 @@ const pesosBox = $("pesos");
 LEVS.forEach((L, i) => pesosBox.append(el("label", {}, L + "×", el("input", {type: "number", min: "0", step: "1", id: "w" + i}))));
 $("bAjustes").addEventListener("click", e => {
   e.stopPropagation();
-  $("barras").value = cfg.barras; $("filtro").value = cfg.filtro; $("auto").value = cfg.auto; $("mediaVol").value = cfg.mediaVol; $("mapaNivel").value = cfg.mapaNivel; $("mmPer").value = cfg.mmPer; $("mmsPer").value = cfg.mmsPer; $("rsiPer").value = cfg.rsiPer; $("macdPer").value = cfg.macdPer; $("baleiaMin").value = cfg.baleiaMin; $("conta").value = cfg.conta; $("riscoPct").value = cfg.riscoPct; $("alav").value = cfg.alav;
+  $("barras").value = cfg.barras; $("filtro").value = cfg.filtro; $("auto").value = cfg.auto; $("mediaVol").value = cfg.mediaVol; $("mapaNivel").value = cfg.mapaNivel; $("mmPer").value = cfg.mmPer; $("mmsPer").value = cfg.mmsPer; $("mmsemPer").value = cfg.mmsemPer; $("rsiPer").value = cfg.rsiPer; $("macdPer").value = cfg.macdPer; $("baleiaMin").value = cfg.baleiaMin; $("conta").value = cfg.conta; $("riscoPct").value = cfg.riscoPct; $("alav").value = cfg.alav;
   cfg.pesos.forEach((v, i) => $("w" + i).value = v);
   abrirPop("pop", "bAjustes");
 });
@@ -1969,7 +2015,7 @@ $("aplicar").addEventListener("click", () => {
   $("pop").classList.remove("aberto");
   trocar({barras: +$("barras").value, filtro: Math.max(0, +$("filtro").value || 0), auto: +$("auto").value,
           mediaVol: Math.max(20, Math.round(+$("mediaVol").value || 610)),
-          mmPer: periodosMM($("mmPer").value).join(", "), mmsPer: periodosMM($("mmsPer").value).join(", "),
+          mmPer: periodosMM($("mmPer").value).join(", "), mmsPer: periodosMM($("mmsPer").value).join(", "), mmsemPer: periodosMM($("mmsemPer").value).slice(0, 3).join(", "),
           baleiaMin: Math.max(0, +$("baleiaMin").value || 0),
           conta: Math.max(1, +$("conta").value || 1000), riscoPct: Math.min(100, Math.max(0.1, +$("riscoPct").value || 1)), alav: Math.min(125, Math.max(1, Math.round(+$("alav").value || 10))),
           rsiPer: Math.min(100, Math.max(2, Math.round(+$("rsiPer").value || 14))),
@@ -2724,7 +2770,7 @@ aplicarLado();
 $("bPainel").addEventListener("click", () => { cfg.lado = !cfg.lado; salvarPrefs(); aplicarLado(); });
 $("bRel").addEventListener("click", () => {
   if (window.abrirRelatorio) return window.abrirRelatorio();
-  const sc = document.createElement("script"); sc.src = "relatorio.js?v=16"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
+  const sc = document.createElement("script"); sc.src = "relatorio.js?v=17"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
 });
 $("bCheia").addEventListener("click", () => {
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
