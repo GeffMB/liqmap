@@ -137,6 +137,7 @@ async function gerar(){
     const sc = document.createElement("script"); sc.src = "baleias.js?v=4"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
   const balP = ok(carregaBal.then(B => B.corretoras(s)));
   const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregaBal.then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 25000))]))) : Promise.resolve(null);
+  const spotFluxoP = Promise.all([ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1h&limit=200`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1d&limit=40`))]);
   const [h1, h4, d1, w1, prem, fund, oiAg, oiH, lsC, lsT, tk, spotP, fundo] = await Promise.all([
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1h&limit=500`)), ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=4h&limit=500`)),
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1d&limit=500`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1w&limit=1000`)),
@@ -201,12 +202,27 @@ async function gerar(){
   L.push("");
 
   // 5. fluxo
-  L.push("5) FLUXO DE AGRESSÃO (Binance futuros: compra a mercado − venda a mercado)");
+  L.push("5) FLUXO DE AGRESSÃO (Binance, futuros e à vista: compra a mercado − venda a mercado)");
   if (H1) L.push(`- Saldo: 1h ${us(saldo(H1, 1), true)} · 4h ${us(saldo(H1, 4), true)} · 24h ${us(saldo(H1, 24), true)} · 7 dias ${us(saldo(H1, 168), true)}`);
   if (tk && tk.length) { const b = tk.reduce((a, x) => a + +x.buyVol, 0), v = tk.reduce((a, x) => a + +x.sellVol, 0); L.push(`- Compra ÷ venda a mercado 24h: ${f2(b / v, 3)} (${b >= v ? "compradores mais agressivos" : "vendedores mais agressivos"})`); }
   try { const lq = JSON.parse(localStorage.getItem("liqmap-liqs-" + s) || "[]").filter(x => agora - x.t < DIA);
     if (lq.length) { const lo = lq.filter(x => x.l).reduce((a, x) => a + x.u, 0), sh = lq.filter(x => !x.l).reduce((a, x) => a + x.u, 0);
       L.push(`- Liquidações reais registradas pelo LiqMap em 24h (parcial, só com o site aberto): longs ${us(lo)} · shorts ${us(sh)}`); } } catch (e) {}
+  // spot × futuros: quem está comprando de verdade? (mesma leitura da página Futuros → Fluxo)
+  try {
+    const [sh1, sd1] = await spotFluxoP, SH1 = sh1 && kl(sh1), SD1 = sd1 && kl(sd1);
+    if (H1 && SH1) {
+      const dir = (f, sp) => f < 0 && sp < 0 ? "saída alinhada (os dois vendendo)" : f > 0 && sp > 0 ? "entrada alinhada (os dois comprando)" : f < 0 && sp > 0 ? "SPOT ABSORVENDO (futuros vendem, à vista compra → acumulação real)" : "FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)";
+      const per = [["1h", saldo(H1, 1), saldo(SH1, 1)], ["4h", saldo(H1, 4), saldo(SH1, 4)], ["24h", saldo(H1, 24), saldo(SH1, 24)], ["7 dias", saldo(H1, 168), saldo(SH1, 168)]];
+      if (D1 && SD1 && SD1.length >= 30) per.push(["30 dias", saldo(D1, 30), saldo(SD1, 30)]);
+      L.push("- Spot × futuros (saldo comprador − vendedor a mercado na Binance):");
+      for (const [nome, f, sp] of per) L.push(`  ${nome}: futuros ${us(f, true)} · spot ${us(sp, true)} → ${dir(f, sp)}`);
+      const div = per.filter(([n]) => n === "24h" || n === "7 dias" || n === "30 dias").filter(([, f, sp]) => Math.sign(f) !== Math.sign(sp));
+      if (div.length) { const [n, f, sp] = div[div.length - 1];
+        L.push(`  ⚠️ DIVERGÊNCIA em ${div.map(x => x[0]).join(", ")}: ` + (sp > 0 ? `o mercado à vista COMPRA (${us(sp, true)} em ${n}) enquanto os futuros vendem (${us(f, true)}). Sinal POSITIVO: compra real absorvendo a venda alavancada — costuma aparecer em fundos/acumulação.` : `os futuros COMPRAM (${us(f, true)} em ${n}) enquanto o mercado à vista vende (${us(sp, true)}). Sinal de CUIDADO: alta sustentada só por alavancagem, sem compra real.`)); }
+      else L.push("  Sem divergência entre spot e futuros nos períodos de 24h, 7 e 30 dias (os dois apontam o mesmo lado).");
+    }
+  } catch (e) {}
   L.push("");
 
   // 6. derivativos
