@@ -1101,27 +1101,31 @@ async function carregarMVRV(){
   if (c && (c.carregando || Date.now() - c.quando < 3600e3)) return;
   mvrvCache[at] = {dias: c ? c.dias : [], val: c ? c.val : [], quando: Date.now(), carregando: true};
   try {
-    let dias = [], val = [];
+    let dias = [], val = [], rpUlt = null;
     if (DEMO) {
       for (let d = Math.floor(Date.now() / 864e5) - 2500; d <= Math.floor(Date.now() / 864e5); d++) { dias.push(d * 86400); val.push(1.6 + Math.sin(d / 180) * 0.9 + Math.sin(d / 23) * 0.1); }
     } else {
-      const r = await fetch("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?" + new URLSearchParams({assets: at, metrics: "CapMVRVCur", frequency: "1d", start_time: "2015-01-01", page_size: 10000}));
+      const r = await fetch("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?" + new URLSearchParams({assets: at, metrics: "CapMVRVCur,PriceUSD", frequency: "1d", start_time: "2015-01-01", page_size: 10000}));
       if (!r.ok) throw new Error("CoinMetrics " + r.status);
-      for (const x of (await r.json()).data) if (x.CapMVRVCur != null) { dias.push(Math.floor(Date.parse(x.time) / 1000)); val.push(+x.CapMVRVCur); }
+      for (const x of (await r.json()).data) if (x.CapMVRVCur != null) { dias.push(Math.floor(Date.parse(x.time) / 1000)); val.push(+x.CapMVRVCur); rpUlt = +x.PriceUSD > 0 ? +x.PriceUSD / +x.CapMVRVCur : rpUlt; }
     }
-    mvrvCache[at] = {dias, val, quando: Date.now()};
+    mvrvCache[at] = {dias, val, rp: rpUlt, quando: Date.now()};
   } catch (e) {
     console.warn("MVRV indisponível:", e);
     mvrvCache[at] = {dias: [], val: [], quando: Date.now() - 3300e3, erro: true};   // tenta de novo em ~5 min
   }
   if (velas.length && cfg.ind.mvrv) { ind = calcIndicadores(velas, oiPorT); preencherSeries(); atualizarLegenda(); }
 }
-// valor diário para cada candle (o dia ainda sem dado repete o último publicado)
+// valor diário para cada candle. Depois do último dia publicado (a CoinMetrics atrasa 1-2 dias), estima com o preço do candle:
+// MVRV ≈ preço ÷ preço realizado do último dado (o preço realizado quase não muda em poucos dias)
+let mvrvEstDesde = null;
 function serieMVRV(v){
   const c = cfg.ind.mvrv && mvrvCache[MVRV_ATIVO[cfg.simbolo]];
+  mvrvEstDesde = null;
   if (!c || !c.dias.length) return [];
-  const out = []; let j = 0;
+  const out = [], fimDados = c.dias[c.dias.length - 1] + 86400; let j = 0;
   for (const k of v) {
+    if (c.rp && k.time >= fimDados && k.time - fimDados < 15 * 86400) { if (mvrvEstDesde == null) mvrvEstDesde = k.time; out.push({time: k.time, value: k.close / c.rp}); continue; }
     while (j + 1 < c.dias.length && c.dias[j + 1] <= k.time) j++;
     if (c.dias[j] <= k.time && k.time - c.dias[j] < 40 * 86400) out.push({time: k.time, value: c.val[j]});
   }
@@ -1665,7 +1669,7 @@ function atualizarLegenda(param){
       const c = mvrvCache[MVRV_ATIVO[cfg.simbolo]];
       if (!MVRV_ATIVO[cfg.simbolo]) p.rot.replaceChildren(el("span", {class: "v"}, "MVRV  só para BTC e ETH"));
       else if (!pt) p.rot.replaceChildren(el("span", {class: "v"}, "MVRV  " + (c && c.erro ? "fonte indisponível agora (CoinMetrics)" : c && c.carregando ? "carregando…" : "—")));
-      else p.rot.replaceChildren(el("span", {class: "v"}, "MVRV (diário)  "), el("b", {style: "color:#00897b"}, pt.value.toFixed(2).replace(".", ",")), el("span", {class: "v"}, "  " + zonaMVRV(pt.value)));
+      else p.rot.replaceChildren(el("span", {class: "v"}, mvrvEstDesde != null && pt.time >= mvrvEstDesde ? "MVRV (estimado com o preço atual)  " : "MVRV (diário)  "), el("b", {style: "color:#00897b"}, (mvrvEstDesde != null && pt.time >= mvrvEstDesde ? "~" : "") + pt.value.toFixed(2).replace(".", ",")), el("span", {class: "v"}, "  " + zonaMVRV(pt.value)));
     } else if (id === "macd") {
       const f = x => x == null ? "—" : (Math.abs(x) >= 100 ? x.toFixed(1) : Math.abs(x) >= 1 ? x.toFixed(2) : x.toFixed(4)).replace(".", ",");
       const lm = (ind.macdV || []).find(x => x.time === k.time), ls = (ind.macdS || []).find(x => x.time === k.time);
@@ -2808,7 +2812,7 @@ aplicarLado();
 $("bPainel").addEventListener("click", () => { cfg.lado = !cfg.lado; salvarPrefs(); aplicarLado(); });
 $("bRel").addEventListener("click", () => {
   if (window.abrirRelatorio) return window.abrirRelatorio();
-  const sc = document.createElement("script"); sc.src = "relatorio.js?v=19"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
+  const sc = document.createElement("script"); sc.src = "relatorio.js?v=20"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
 });
 $("bCheia").addEventListener("click", () => {
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});

@@ -366,7 +366,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 15, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 16, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -384,7 +384,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 15, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 16, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -701,7 +701,7 @@ async function calcFundo(m, comp = {}){
   const M = MOEDAS_BOT[m]; if (!M.cm) return null;
   const [w1, d1, mv, fng, flx, fund, ctx, hs] = await Promise.all([
     comp["w" + m] || pega(kraken(m, 10080)), comp["d" + m] || pega(kraken(m, 1440)),
-    comp.mvrv || pega(fetch("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc,eth&metrics=CapMVRVCur&frequency=1d&page_size=40&start_time=" + new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10)).then(r => r.json())),
+    comp.mvrv || pega(fetch("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc,eth&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=40&start_time=" + new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10)).then(r => r.json())),
     comp.fng || pega(fetch("https://api.alternative.me/fng/?limit=7").then(r => r.json())),
     comp.flx || pega(fetch(URL_FLUXOS, {cf: {cacheTtl: 300}}).then(r => r.json())),
     pega(fundingCEX(m)), pega(oiCEX(m)), comp.hash || pega(hashSerieB())
@@ -711,7 +711,11 @@ async function calcFundo(m, comp = {}){
   const p = d1 ? d1[d1.length - 1].c : null;
   // 1 MVRV
   const pts = mv && mv.data ? mv.data.filter(x => x.asset === M.cm && x.CapMVRVCur != null) : [];
-  if (pts.length) { const v = +pts[pts.length - 1].CapMVRVCur; add("MVRV abaixo de 1", f2(v), v <= 1 ? 2 : v <= 1.3 ? 1 : 0); } else add("MVRV abaixo de 1", "sem dado", -1);
+  // a CoinMetrics publica 1 vez por dia com 1-2 dias de atraso: estima o MVRV de agora pelo preço realizado (preço do dia ÷ MVRV), que quase não muda em poucos dias
+  if (pts.length) { const u = pts[pts.length - 1], v0 = +u.CapMVRVCur, pu = +u.PriceUSD, rp = pu > 0 && v0 > 0 ? pu / v0 : null, v = rp && p ? p / rp : v0;
+    const dt = new Date(u.time).toLocaleDateString("pt-BR", {timeZone: "UTC", day: "2-digit", month: "2-digit"});
+    add("MVRV abaixo de 1", rp && p ? `~${f2(v)} agora (estimado; preço realizado ≈ ${P(rp)} · último dado da CoinMetrics ${f2(v0)} em ${dt})` : f2(v) + " (dado de " + dt + ")", v <= 1 ? 2 : v <= 1.3 ? 1 : 0); }
+  else add("MVRV abaixo de 1", "sem dado", -1);
   // 2 média de 200 semanas
   if (w1 && w1.length >= 200 && p) { const ms = smaB(w1.map(x => x.c), 200), d = (p / ms - 1) * 100; add("Preço perto da média de 200 semanas", pcB(d) + " da média (" + P(ms) + ")", d <= 5 ? 2 : d <= 20 ? 1 : 0); }
   else add("Preço perto da média de 200 semanas", "sem dado", -1);

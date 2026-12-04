@@ -147,7 +147,7 @@ async function gerar(){
     ok(J(`${fapi}/futures/data/takerlongshortRatio?symbol=${s}&period=1h&limit=24`)), ok(J(`${spot}/api/v3/ticker/price?symbol=${s}`)),
     (s === "BTCUSDT" || s === "ETHUSDT") ? ok(new Promise((res, rej) => {
       const fim = () => window.FundoCalc.calcular(s).then(res, rej);
-      if (window.FundoCalc) fim(); else { const sc = document.createElement("script"); sc.src = "fundo-calc.js"; sc.onload = fim; sc.onerror = rej; document.head.append(sc); }
+      if (window.FundoCalc) fim(); else { const sc = document.createElement("script"); sc.src = "fundo-calc.js?v=2"; sc.onload = fim; sc.onerror = rej; document.head.append(sc); }
     })) : null
   ]);
   const H1 = h1 && kl(h1), H4 = h4 && kl(h4), D1 = d1 && kl(d1), W1 = w1 && kl(w1);

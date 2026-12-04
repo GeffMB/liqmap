@@ -53,7 +53,7 @@ async function calcular(s){
     json("https://fapi.binance.com/futures/data/openInterestHist?symbol=" + s + "&period=1d&limit=30").catch(e => e),
     json("https://api.alternative.me/fng/?limit=7").catch(e => e),
     json("fluxos.json?t=" + Math.floor(Date.now() / 6e5)).catch(e => e),
-    json("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?" + new URLSearchParams({assets: M.cm, metrics: "CapMVRVCur", frequency: "1d", start_time: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), page_size: 100})).catch(e => e),
+    json("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?" + new URLSearchParams({assets: M.cm, metrics: "CapMVRVCur,PriceUSD", frequency: "1d", start_time: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), page_size: 100})).catch(e => e),
     hashSerie().catch(e => e)
   ]);
   const erro = x => x instanceof Error;
@@ -67,7 +67,13 @@ async function calcular(s){
   { const nome = "MVRV abaixo de 1", porque = "Preço de mercado ≤ preço médio pago por todos: a maioria dos investidores está no prejuízo. Historicamente só acontece perto de fundos.";
     const pts = erro(mvrv) ? [] : (mvrv.data || []).filter(x => x.CapMVRVCur != null);
     if (!pts.length) falta(nome, porque, erro(mvrv) ? mvrv : null);
-    else { const v = +pts[pts.length - 1].CapMVRVCur; add({nome, valor: num(v), detalhe: "dado de " + new Date(pts[pts.length - 1].time).toLocaleDateString("pt-BR"), regra: "✅ ≤ 1,00 · ⚠️ ≤ 1,30", st: v <= 1 ? 2 : v <= 1.3 ? 1 : 0, porque}); } }
+    else { const u = pts[pts.length - 1], v0 = +u.CapMVRVCur, pu = +u.PriceUSD, dt = new Date(u.time).toLocaleDateString("pt-BR", {timeZone: "UTC"});
+      // a CoinMetrics publica 1 vez por dia com 1-2 dias de atraso; o preço realizado (preço do dia ÷ MVRV) quase não muda em poucos dias,
+      // então o MVRV de agora ≈ preço atual ÷ preço realizado
+      const rp = pu > 0 && v0 > 0 ? pu / v0 : null, v = rp && preco ? preco / rp : v0;
+      add({nome, valor: rp && preco ? "~" + num(v) + " agora" : num(v),
+        detalhe: rp && preco ? `estimado com o preço atual · preço realizado ≈ $${num(rp, 0)} · último dado da CoinMetrics ${num(v0)} em ${dt}` : "dado de " + dt,
+        regra: "✅ ≤ 1,00 · ⚠️ ≤ 1,30", st: v <= 1 ? 2 : v <= 1.3 ? 1 : 0, porque}); } }
 
   // 2. Média de 200 semanas
   { const nome = "Preço perto da média de 200 semanas", porque = s === "BTCUSDT"
