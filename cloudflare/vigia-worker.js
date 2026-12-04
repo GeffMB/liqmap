@@ -366,7 +366,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 16, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 17, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -384,7 +384,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 16, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 17, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -923,8 +923,10 @@ async function textoRelatorio(m, dados, bot, extra = null){
   // 6c) o que mudou desde o último relatório (do site ou do bot, guardado no Gist)
   if (extra && extra.b && extra.b.g) {
     try {
-      const mapaRel = (await conteudo(extra.b.g, ARQ_REL)) || {}, chave = m + "USDT", ant = mapaRel[chave], agoraMs = Date.now();
-      const snap = {t: agoraMs, preco: fut || p, funding: dz && dz.fAt != null ? fundPct(+dz.fAt) : null, alav: pctlAlav, top: null,
+      const mapaRel = (await conteudo(extra.b.g, ARQ_REL)) || {}, chave = m + "USDT", agoraMs = Date.now(), pAgora = fut || p;
+      // ignora foto de outra moeda ou com preço absurdo (o site já gravou uma com as velas do BTC no lugar do ETH)
+      let ant = mapaRel[chave]; if (ant && ((ant.s && ant.s !== chave) || (ant.preco && pAgora && Math.abs(Math.log(pAgora / ant.preco)) >= Math.log(1.5)))) ant = null;
+      const snap = {t: agoraMs, s: chave, preco: fut || p, funding: dz && dz.fAt != null ? fundPct(+dz.fAt) : null, alav: pctlAlav, top: null,
         contas: dz && dz.ls && dz.ls.length ? +dz.ls[dz.ls.length - 1].l : null, oiUsd: oiAt && (fut || p) ? oiAt * (fut || p) : null, ag1h: statusDe["1h"] || null, origem: "bot"};
       if (ant && agoraMs - ant.t > 3 * 6e4 && agoraMs - ant.t < 7 * 864e5) {
         L.push(`6c) O QUE MUDOU DESDE O ÚLTIMO RELATÓRIO (${dataBRT(ant.t)}${ant.origem === "bot" ? ", bot" : ", site"} → agora)`);

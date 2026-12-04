@@ -151,7 +151,10 @@ async function gerar(){
     })) : null
   ]);
   const H1 = h1 && kl(h1), H4 = h4 && kl(h4), D1 = d1 && kl(d1), W1 = w1 && kl(w1);
-  const preco = velas.length ? velas[velas.length - 1].close : H1 ? H1[H1.length - 1].c : null;
+  // as velas do gráfico só valem se forem desta moeda: trocando BTC → ETH e gerando o relatório antes de o gráfico recarregar,
+  // as velas ainda seriam do BTC (aconteceu em 04/12 às 11:22). Confere com o 1h baixado agora para esta moeda.
+  const pVel = velas.length ? velas[velas.length - 1].close : null, pH1 = H1 ? H1[H1.length - 1].c : null;
+  const preco = pVel && (!pH1 || Math.abs(pVel / pH1 - 1) < 0.05) ? pVel : pH1;
   const L = [];
   L.push(`RELATÓRIO LIQMAP — ${base} (${s}, Binance Futuros perpétuo) — ${dataHora(agora)} (horário de Brasília)`);
   L.push(`Gerado automaticamente pelo site LiqMap com dados públicos (Binance, CoinMetrics, alternative.me, Farside, DefiLlama). Use como dados de mercado no lugar de prints.`);
@@ -281,13 +284,15 @@ async function gerar(){
   }
 
   // 6c. o que mudou desde o último relatório desta moeda
-  const agoraSnap = {t: agora, preco, funding: prem ? +prem.lastFundingRate * 100 : null, alav: pctlAlav, top: lsT && lsT[0] ? +lsT[0].longAccount * 100 : null,
+  const agoraSnap = {t: agora, s, preco, funding: prem ? +prem.lastFundingRate * 100 : null, alav: pctlAlav, top: lsT && lsT[0] ? +lsT[0].longAccount * 100 : null,
     contas: lsC && lsC[0] ? +lsC[0].longAccount * 100 : null, oiUsd: oiQ && mk ? oiQ * mk : null, ag1h: statusDe["1h"] || null};
   const nuvem = await nuvemP;
   try {
     let loc = null; try { loc = JSON.parse(localStorage.getItem("liqmap-rel-ult-" + s) || "null"); } catch (e) {}
     // usa o relatório mais recente entre este aparelho e a nuvem
-    const ant = [loc, nuvem && nuvem[s]].filter(x => x && x.t).sort((a, b) => b.t - a.t)[0] || null;
+    // ignora foto de outra moeda ou com preço absurdo (gravada com as velas erradas)
+    const valida = x => x && x.t && (!x.s || x.s === s) && (!x.preco || !preco || Math.abs(Math.log(preco / x.preco)) < Math.log(1.5));
+    const ant = [loc, nuvem && nuvem[s]].filter(valida).sort((a, b) => b.t - a.t)[0] || null;
     if (ant && agora - ant.t > 3 * 6e4 && agora - ant.t < 7 * DIA) {
       const hh = new Date(ant.t).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
       L.push(`6c) O QUE MUDOU DESDE O ÚLTIMO RELATÓRIO (${hh} → agora)`);
