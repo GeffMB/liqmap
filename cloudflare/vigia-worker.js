@@ -366,7 +366,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 17, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 18, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -384,7 +384,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 17, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 18, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -933,7 +933,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
         const lin = (nome, a, b2, fmt, dif) => { if (a == null || b2 == null) return; L.push(`- ${nome}: ${fmt(a)} → ${fmt(b2)}${dif ? " (" + dif(a, b2) + ")" : ""}`); };
         lin("Preço", ant.preco, snap.preco, P, (a, b2) => pcB((b2 / a - 1) * 100, 2));
         lin("Alavancagem (percentil 30 dias)", ant.alav, snap.alav, x => Math.round(x) + "%", (a, b2) => (b2 - a >= 0 ? "+" : "−") + Math.abs(Math.round(b2 - a)) + " p.p.");
-        lin("Funding", ant.funding, snap.funding, x => (x < 0 ? "−" : "+") + f2(Math.abs(x), 4) + "%", (a, b2) => b2 < 0 && a >= 0 ? "virou negativo: vendidos pagando" : b2 >= 0 && a < 0 ? "virou positivo: comprados pagando" : b2 > a ? "subiu" : "caiu");
+        lin("Funding", ant.funding, snap.funding, x => (x < 0 ? "−" : "+") + f2(Math.abs(x), 4) + "%", (a, b2) => b2 < 0 && a >= 0 ? "virou negativo: vendidos pagando" : b2 >= 0 && a < 0 ? "virou positivo: comprados pagando" : Math.abs(b2 - a) < 0.0005 ? "estável" : b2 > a ? "subiu" : "caiu");
         lin("Contas compradas", ant.contas, snap.contas, x => Math.round(x) + "%");
         lin("Open interest (Binance)", ant.oiUsd, snap.oiUsd, x => usB(x), (a, b2) => pcB((b2 / a - 1) * 100, 1));
         if (ant.ag1h && snap.ag1h) L.push(`- Status 1h: ${ant.ag1h} → ${snap.ag1h}`);

@@ -299,7 +299,7 @@ async function gerar(){
       const lin = (nome, a, b, fmt, dif) => { if (a == null || b == null) return; L.push(`- ${nome}: ${fmt(a)} → ${fmt(b)}${dif ? " (" + dif(a, b) + ")" : ""}`); };
       lin("Preço", ant.preco, agoraSnap.preco, P, (a, b) => pc((b / a - 1) * 100, 2));
       lin("Alavancagem (percentil 30 dias)", ant.alav, agoraSnap.alav, x => Math.round(x) + "%", (a, b) => (b - a >= 0 ? "+" : "−") + Math.abs(Math.round(b - a)) + " p.p.");
-      lin("Funding", ant.funding, agoraSnap.funding, x => (x < 0 ? "−" : "+") + Math.abs(x).toFixed(4).replace(".", ",") + "%", (a, b) => b < 0 && a >= 0 ? "virou negativo: vendidos pagando" : b >= 0 && a < 0 ? "virou positivo: comprados pagando" : b > a ? "subiu" : "caiu");
+      lin("Funding", ant.funding, agoraSnap.funding, x => (x < 0 ? "−" : "+") + Math.abs(x).toFixed(4).replace(".", ",") + "%", (a, b) => b < 0 && a >= 0 ? "virou negativo: vendidos pagando" : b >= 0 && a < 0 ? "virou positivo: comprados pagando" : Math.abs(b - a) < 0.0005 ? "estável" : b > a ? "subiu" : "caiu");
       lin("Top traders comprados", ant.top, agoraSnap.top, x => Math.round(x) + "%", (a, b) => b > a + 1 ? "grandes aumentando longs" : b < a - 1 ? "grandes reduzindo longs" : "estável");
       lin("Contas compradas", ant.contas, agoraSnap.contas, x => Math.round(x) + "%");
       lin("Open interest (Binance)", ant.oiUsd, agoraSnap.oiUsd, x => us(x), (a, b) => pc((b / a - 1) * 100, 1));
