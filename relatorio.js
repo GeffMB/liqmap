@@ -247,7 +247,7 @@ async function gerar(){
   const statusDe = {};
   let pctlAlav = null;
   if (M1 && oiQ) {
-    L.push("6b) FUTUROS POR PERÍODO (status = preço × open interest; agressão = % do volume comprado a mercado)");
+    L.push("6b) FUTUROS POR PERÍODO (Binance; status = preço × open interest; agressão = % do volume comprado a mercado)");
     for (const [nome, min] of [["5m", 5], ["15m", 15], ["30m", 30], ["1h", 60], ["4h", 240], ["12h", 720], ["24h", 1440]]) {
       const n = min, Lx = M1.length - 1; if (Lx - n < 0) continue;
       const dp = (M1[Lx].c / M1[Lx - n].c - 1) * 100;
@@ -259,6 +259,8 @@ async function gerar(){
     if (oiD && oiD.length) { const d = oiD.map(x => +x.sumOpenInterest); pctlAlav = d.filter(x => x <= oiQ).length / d.length * 100;
       L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${pctlAlav >= 85 ? "LOTADA (risco de cascata de liquidações)" : pctlAlav >= 50 ? "elevada" : "normal"}`); }
     if (lsT && lsT[0]) L.push(`- Top traders comprados (por tamanho de posição): ${Math.round(+lsT[0].longAccount * 100)}%` + (lsC && lsC[0] ? ` · contas compradas: ${Math.round(+lsC[0].longAccount * 100)}%` : ""));
+    // o mesmo open interest por período nas outras corretoras (Bybit, OKX, Bitget, Hyperliquid), vindo do vigia
+    const sf6 = await sfP; if (sf6 && Array.isArray(sf6.oiPer) && sf6.oiPer.length) L.push(...sf6.oiPer);
     L.push("");
   }
 

@@ -366,7 +366,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 14, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 15, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -384,7 +384,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 14, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 15, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -809,14 +809,14 @@ async function textoRelatorio(m, dados, bot, extra = null){
       const [ohl, oiB, oiA, fAt, fH, ls, lq, o5, oi5] = await Promise.all([
         q("/ohlcv-history", {interval: "1hour", from: agoraS - 7 * 86400}),
         q("/open-interest-history", {interval: "1hour", from: agoraS - 30 * 86400, convert_to_usd: "false"}),
-        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 26 * 3600, to: agoraS, convert_to_usd: "true"})),
+        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"})),
         pega(cz("/funding-rate", {symbols: bn.symbol})),
         q("/funding-rate-history", {interval: "1hour", from: agoraS - 3 * 86400}),
         q("/long-short-ratio-history", {interval: "1hour", from: agoraS - 26 * 3600}),
         pega(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"})),
         q("/ohlcv-history", {interval: "5min", from: agoraS - 86400 - 600}),
         q("/open-interest-history", {interval: "5min", from: agoraS - 86400 - 600, convert_to_usd: "false"})]);
-      dz = {nomes: [...new Set(mk.map(nome))].join(", "), ohl: ohl && ohl[0] && ohl[0].history, oiB: oiB && oiB[0] && oiB[0].history, oiA, fAt: fAt && fAt[0] && fAt[0].value,
+      dz = {mk, nomes: [...new Set(mk.map(nome))].join(", "), ohl: ohl && ohl[0] && ohl[0].history, oiB: oiB && oiB[0] && oiB[0].history, oiA, fAt: fAt && fAt[0] && fAt[0].value,
         fH: fH && fH[0] && fH[0].history, ls: ls && ls[0] && ls[0].history, lq, o5: o5 && o5[0] && o5[0].history, oi5: oi5 && oi5[0] && oi5[0].history};
     }
   } catch (e) { dz = null; }
@@ -913,6 +913,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
     }
     if (dz.oiB && dz.oiB.length > 48) { const d = dz.oiB.map(x => +x.c); pctlAlav = d.filter(x => x <= oiAt).length / d.length * 100;
       L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${pctlAlav >= 85 ? "LOTADA (risco de cascata de liquidações)" : pctlAlav >= 50 ? "elevada" : "normal"}`); }
+    try { L.push(...linhasOIcorretoras(dz.oiA, dz.mk, dz.o5, bot && bot.oiR && bot.oiR[m], m)); } catch (e) {}
     L.push("");
   }
   // 6c) o que mudou desde o último relatório (do site ou do bot, guardado no Gist)
@@ -1934,6 +1935,44 @@ async function chaveConferir(token){
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("liqmap-conferir:" + token));
   return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 40);
 }
+// Open interest por corretora e por período, em MOEDAS (dólar ÷ preço da hora), para a variação do preço não distorcer.
+// oiA: /open-interest-history da Coinalyze (5 min, em dólar) de várias corretoras; px: velas de 5 min [{t, c}];
+// hl: leituras de 5 em 5 min da Hyperliquid guardadas pelo alerta ([t, oi em moedas], até ~66 min).
+function linhasOIcorretoras(oiA, mk, px, hl, m){
+  if (!oiA || !oiA.length || !px || !px.length) return [];
+  const nome = x => x.ex.replace(/ ?(futures|perpetual)/i, "");
+  const pxEm = t => { let r = +px[0].c; for (const x of px) { if (x.t <= t) r = +x.c; else break; } return r; };
+  const PER = [["30m", 1800], ["1h", 3600], ["4h", 14400], ["12h", 43200], ["24h", 86400]];
+  const soma = {}, ordem = [];
+  for (const x of oiA) {
+    const s = mk.find(y => y.symbol === x.symbol), h = (x.history || []).slice().sort((a, b) => a.t - b.t); if (!s || h.length < 2) continue;
+    const k = nome(s); if (!soma[k]) { soma[k] = {}; ordem.push(k); }
+    // contrato inverso (margem em moeda, cotado em USD): o tamanho já é em dólar fixo por contrato, então usa o preço de agora nas duas pontas
+    const u = h[h.length - 1], inv = s.q === "USD", conv = t => inv ? pxEm(u.t) : pxEm(t), agora = +u.c / conv(u.t);
+    for (const [p, seg] of PER) { let r = null; for (const y of h) { if (y.t <= u.t - seg) r = y; else break; }
+      if (!r) continue; const q = soma[k][p] = soma[k][p] || {a: 0, r: 0}; q.a += agora; q.r += +r.c / conv(r.t); }
+  }
+  if (!ordem.length) return [];
+  const var_ = q => q && q.r ? (q.a / q.r - 1) * 100 : null, tot = {}, fora = {};
+  for (const [p] of PER) for (const k of ordem) { const q = soma[k][p]; if (!q) continue;
+    for (const alvo of [tot, ...(/binance/i.test(k) ? [] : [fora])]) { alvo[p] = alvo[p] || {a: 0, r: 0}; alvo[p].a += q.a; alvo[p].r += q.r; } }
+  const lin = (rot, o) => `  ${rot}: ` + PER.filter(([p]) => o[p]).map(([p]) => `${p} ${pcB(var_(o[p]), 2)}`).join(" · ");
+  const L = [`- Open interest por corretora (em ${m}; + = posições abrindo · − = fechando ou liquidadas):`];
+  for (const k of ordem) L.push(lin(k, soma[k]));
+  // Hyperliquid: só 30m e 1h (o robô guarda ~1 h de leituras)
+  if (hl && hl.length > 1) { const ag = hl[hl.length - 1], o = [];
+    for (const [p, seg] of [["30m", 1800], ["1h", 3000]]) { const r = hl.filter(([t]) => ag[0] - t >= seg).pop(); if (r && r[1]) o.push(`${p} ${pcB((ag[1] / r[1] - 1) * 100, 2)}`); }
+    if (o.length) L.push(`  Hyperliquid: ${o.join(" · ")} (só até 1h)`); }
+  if (ordem.length > 1) L.push(lin("Soma", tot));
+  // aviso quando a Binance vai num sentido e as outras no outro
+  const bn = ordem.find(k => /binance/i.test(k)), div = [];
+  if (bn && Object.keys(fora).length) for (const p of ["1h", "4h", "24h"]) { const a = var_(soma[bn][p]), b = var_(fora[p]);
+    if (a != null && b != null && Math.sign(a) !== Math.sign(b) && Math.abs(a - b) >= 1) div.push(`${p}: Binance ${pcB(a, 1)} × outras ${pcB(b, 1)}`); }
+  L.push(div.length ? `  ⚠️ Binance na direção oposta às outras (${div.join("; ")}) → movimento concentrado numa corretora; o status da Binance acima vale menos para o mercado todo.`
+    : "  → Binance e as outras corretoras andando no mesmo sentido.");
+  return L;
+}
+
 async function conferir(m, b){
   const agoraS = Math.floor(Date.now() / 1000), out = {m, quando: Date.now(), fontes: []};
   const [kr, ctx, mapa, gf] = await Promise.all([pega(kraken(m, 60)), pega(hlCtx()), pega(textoMapa(m, true)),
@@ -1947,10 +1986,13 @@ async function conferir(m, b){
     try {
       const mk = (await mercadosCZ())[m] || [], usdt = mk.filter(x => x.q === "USDT"), nome = x => x.ex.replace(/ ?(futures|perpetual)/i, "");
       out.fontes.push("Coinalyze: " + mk.map(x => nome(x) + " " + x.q).join(", "));
-      const [fh, oh, lq] = await Promise.all([
+      const bnS = (mk.find(x => /binance/i.test(x.ex) && x.q === "USDT") || mk[0] || {}).symbol;
+      const [fh, oh, lq, px5] = await Promise.all([
         pega(cz("/funding-rate-history", {symbols: usdt.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 3 * 86400, to: agoraS})),
-        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 26 * 3600, to: agoraS, convert_to_usd: "true"})),
-        pega(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"}))]);
+        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"})),
+        pega(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"})),
+        bnS ? pega(cz("/ohlcv-history", {symbols: bnS, interval: "5min", from: agoraS - 86400 - 900, to: agoraS})) : null]);
+      try { out.oiPer = linhasOIcorretoras(oh, mk, px5 && px5[0] && px5[0].history, b && b.bot && b.bot.oiR && b.bot.oiR[m], m); } catch (e) {}
       for (const x of fh || []) { const s = usdt.find(y => y.symbol === x.symbol), h = x.history || []; if (s && h.length) out.funding[nome(s)] = fundPct(h.reduce((a, y) => a + +y.c, 0) / h.length); }
       if (oh) { const por = {}, tot = {};
         for (const x of oh) { const s = mk.find(y => y.symbol === x.symbol); if (!s) continue; const h = x.history || []; if (h.length < 2) continue;
