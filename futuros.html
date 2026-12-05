@@ -153,7 +153,7 @@ section[hidden]{display:none}
     <h3>Por período</h3>
     <div class="rolar"><table id="flTab"></table></div>
     <p class="nota">Saldo de agressão = volume comprado a mercado − volume vendido a mercado (Binance futuros e Binance spot). Negativo = quem tem pressa está vendendo.
-    <b>Saída alinhada</b>: futuros e spot vendendo juntos (pressão vendedora real). <b>Entrada alinhada</b>: os dois comprando. <b>Spot absorvendo</b>: futuros vendem, mas o spot compra (alguém acumulando de verdade). <b>Futuros puxando</b>: os futuros compram e o spot vende (movimento apoiado só em alavancagem, mais frágil). A variação compara com o período anterior de mesmo tamanho.</p>
+    <b>Saída alinhada</b>: futuros e spot vendendo juntos (pressão vendedora real). <b>Entrada alinhada</b>: os dois comprando. <b>Spot absorvendo</b>: futuros vendem, mas o spot compra (alguém acumulando de verdade). <b>Futuros puxando</b>: os futuros compram e o spot vende (movimento apoiado só em alavancagem, mais frágil). A coluna "vs. período anterior" compara com o período anterior de mesmo tamanho: <b>virou compra/venda</b> quando troca de lado; <b>compra/venda maior ou menor</b> quando muda mais de 10%; em verde o que melhora para quem está comprado.</p>
   </section>
 
   <section id="sec-baleias" hidden>
@@ -776,7 +776,7 @@ async function fluxo(s){
     const linhas = PER_FL.map(([nome, n, iv]) => {
       const nn = iv === "1m" ? n : n;
       const f = saldo(F[iv], nn, 0), fa = saldo(F[iv], nn, nn), sp = saldo(S[iv], nn, 0), sa = saldo(S[iv], nn, nn);
-      return {nome, f, sp, df: f != null && fa ? (f - fa) / Math.abs(fa) * 100 : null, ds: sp != null && sa ? (sp - sa) / Math.abs(sa) * 100 : null};
+      return {nome, f, sp, fa, sa};
     });
     return {linhas, horasF: F["4h"], horasS: S["4h"]};
   });
@@ -788,16 +788,25 @@ function direcao(f, sp){
   if (f < 0 && sp > 0) return ["Spot absorvendo", "c-sc"];
   return ["Futuros puxando", "c-alta"];
 }
-const pctFl = x => x == null ? "—" : x < -999 ? "<−999%" : x > 999 ? ">+999%" : pct(x, 1);
+// compara o saldo com o do período anterior de mesmo tamanho, em palavras (a % explodia quando o anterior era perto de zero ou trocava de sinal)
+function cmpFl(x, ant){
+  if (x == null || ant == null) return ["—", ""];
+  const r = (txt, bom) => [`${txt} (antes ${usd(ant, true)})`, bom == null ? "" : bom ? "up" : "down"];
+  if (ant === 0 || Math.sign(x) !== Math.sign(ant)) return x > 0 ? r("virou compra", true) : x < 0 ? r("virou venda", false) : r("zerou", null);
+  const m = Math.abs(x) / Math.abs(ant);
+  if (m >= 0.9 && m <= 1.1) return r(x > 0 ? "compra parecida" : "venda parecida", null);
+  if (x > 0) return m > 1 ? r("compra maior", true) : r("compra menor", false);
+  return m > 1 ? r("venda maior", false) : r("venda menor", true);
+}
 async function montarFluxo(){
   const s = pref.simbolo;
   const r = await fluxo(s); if (s !== pref.simbolo) return;
   desenharLinhas($("cvFlF"), r.horasF.map(x => ({t: x.t, a: x.n, b: x.c})), x => usd(x), true);
   desenharLinhas($("cvFlS"), r.horasS.map(x => ({t: x.t, a: x.n, b: x.c})), x => usd(x), true);
-  $("flTab").replaceChildren(el("tr", {}, ...["Período", "Futuros (saldo)", "Variação", "Spot (saldo)", "Variação", "Direção"].map((t, i) => el("th", {class: i === 5 ? "st" : ""}, t))),
-    ...r.linhas.map(l => { const d = direcao(l.f, l.sp); return el("tr", {}, el("td", {}, el("b", {}, l.nome)),
-      el("td", {class: cls(l.f || 0)}, l.f == null ? "—" : usd(l.f, true)), el("td", {class: cls(l.df || 0)}, pctFl(l.df)),
-      el("td", {class: cls(l.sp || 0)}, l.sp == null ? "—" : usd(l.sp, true)), el("td", {class: cls(l.ds || 0)}, pctFl(l.ds)),
+  $("flTab").replaceChildren(el("tr", {}, ...["Período", "Futuros (saldo)", "vs. período anterior", "Spot (saldo)", "vs. período anterior", "Direção"].map((t, i) => el("th", {class: i === 5 ? "st" : ""}, t))),
+    ...r.linhas.map(l => { const d = direcao(l.f, l.sp), cf = cmpFl(l.f, l.fa), cs = cmpFl(l.sp, l.sa); return el("tr", {}, el("td", {}, el("b", {}, l.nome)),
+      el("td", {class: cls(l.f || 0)}, l.f == null ? "—" : usd(l.f, true)), el("td", {class: cf[1]}, cf[0]),
+      el("td", {class: cls(l.sp || 0)}, l.sp == null ? "—" : usd(l.sp, true)), el("td", {class: cs[1]}, cs[0]),
       el("td", {class: "st"}, el("span", {class: "chip " + d[1]}, d[0]))); }));
   const l24 = r.linhas.find(l => l.nome === "24h"), l7 = r.linhas.find(l => l.nome === "7D");
   const txt = l => { const d = direcao(l.f, l.sp)[0]; return "futuros " + usd(l.f, true) + ", spot " + usd(l.sp, true) + " → " + d.toLowerCase(); };
