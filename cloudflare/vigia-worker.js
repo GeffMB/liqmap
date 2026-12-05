@@ -493,6 +493,7 @@ const AJUDA = `🤖 LiqMap — comandos (troque ETH por BTC, SOL, XRP ou QNT)
 
 ⚙️ /silenciar e /retomar — pausa ou volta os avisos automáticos
 🔈 /som — avisos automáticos com ou sem som (os ALERTAS sempre tocam e ficam fixados no topo)
+⌨️ /ocultar e /teclado — esconde ou mostra os botões de atalho embaixo do chat
 👥 /convidar — link para outra pessoa usar o bot · /convidados — lista e remover
 
 Automáticos: resumo às 8h, fechamento da semana (domingo 21h), Painel de fundo mudando de faixa, movimentos bruscos, liquidações em massa, notícias importantes, emissão grande de stablecoins, funding e open interest extremos e fluxo diário dos ETFs.`;
@@ -1090,6 +1091,8 @@ async function comando(env, b, cmd, m, args){
   const alias = {help: "ajuda", start: "ajuda", grafico: "grafico", chart: "grafico", ops: "operacoes", operacao: "operacoes", posicoes: "operacoes", diario: "operacoes", compra: "comprei", comprar: "comprei", venda: "vendi", vender: "vendi", baleias: "carteiras", carteira: "carteiras", ia: "analise"};
   cmd = alias[cmd] || cmd;
   if (cmd === "ajuda") return enviar(IA ? AJUDA : AJUDA.replace(/\n\/analiseETH[^\n]*/, ""), TECLADO);
+  if (cmd === "teclado") return enviar("⌨️ Teclado de atalhos aberto. Para esconder: /ocultar (ou o ícone de teclado ao lado do campo de mensagem).", TECLADO);
+  if (cmd === "ocultar") return enviar("Teclado de atalhos escondido. Para voltar: /teclado (ou o botão Menu, à esquerda, para ver todos os comandos).", {reply_markup: {remove_keyboard: true}});
   if (cmd === "convidar") return enviar(await criarConvite(env, b));
   if (cmd === "liq" || cmd === "liquidacoes") return enviar(await textoLiq(m && MOEDAS_LIQ.includes(m) ? m : null));
   if (cmd === "noticias" || cmd === "news") return enviar(await textoNoticias());
@@ -1252,7 +1255,7 @@ async function salvarBotU(env, gid, bu){ await gh(env, "/gists/" + gid, {method:
 const atalhos = m => ({reply_markup: {inline_keyboard: [
   [{text: "📈 Gráfico " + m, callback_data: "grafico:" + m}, {text: "💰 Preço", callback_data: "preco:" + m}, {text: "🎯 Fundo", callback_data: "fundo:" + (MOEDAS_BOT[m].cm ? m : "BTC")}],
   [{text: "📋 Relatório", callback_data: "relatorio:" + m}].concat(IA ? [{text: "🧠 Análise IA", callback_data: "analise:" + m}] : [])]}});
-const TECLADO = {reply_markup: {keyboard: [["/precoBTC", "/precoETH"], ["/graficoBTC", "/graficoETH"], ["/liq", "/mapaETH", "/noticias"], ["/fundoBTC", "/alertas"], ["/operacoes", "/carteiras"]], resize_keyboard: true, is_persistent: true}};
+const TECLADO = {reply_markup: {keyboard: [["/precoBTC", "/precoETH"], ["/graficoBTC", "/graficoETH"], ["/liq", "/mapaETH", "/noticias"], ["/fundoBTC", "/alertas"], ["/operacoes", "/carteiras"]], resize_keyboard: true, is_persistent: false}};
 function smaSerie(c, n){ const out = []; let s = 0; c.forEach((x, i) => { s += x; if (i >= n) s -= c[i - n]; out.push(i >= n - 1 ? s / n : null); }); return out; }
 
 // ---------- 1 e 2) alertas de indicador e de fechamento ----------
@@ -1537,7 +1540,7 @@ const CMDS_CONVIDADO = [
   {command: "liq", description: "Liquidações 1h/4h/24h"}, {command: "mapabtc", description: "Mapa de liquidações do BTC"},
   {command: "noticias", description: "Notícias das últimas 24h"},
   {command: "alertas", description: "Meus alertas de preço"}, {command: "ajuda", description: "Todos os comandos"}];
-const TECLADO_CONVIDADO = {reply_markup: {keyboard: [["/precoBTC", "/precoETH"], ["/graficoBTC", "/graficoETH"], ["/liq", "/mapaBTC", "/noticias"], ["/fundoBTC", "/alertas"]], resize_keyboard: true, is_persistent: true}};
+const TECLADO_CONVIDADO = {reply_markup: {keyboard: [["/precoBTC", "/precoETH"], ["/graficoBTC", "/graficoETH"], ["/liq", "/mapaBTC", "/noticias"], ["/fundoBTC", "/alertas"]], resize_keyboard: true, is_persistent: false}};
 // os alertas do convidado no formato de desenhos, para preço/gráfico/relatório mostrarem os dele (e não os seus)
 function dadosConvidado(c){
   const d = {};
@@ -1610,6 +1613,8 @@ async function atenderConvidado(env, b, c, upd){
   cmd = {help: "ajuda", start: "ajuda", chart: "grafico"}[cmd] || cmd;
   const dados = dadosConvidado(c);
   if (cmd === "ajuda") return diga(AJUDA_CONVIDADO, TECLADO_CONVIDADO);
+  if (cmd === "teclado") return diga("⌨️ Teclado de atalhos aberto. Para esconder: /ocultar", TECLADO_CONVIDADO);
+  if (cmd === "ocultar") return diga("Teclado de atalhos escondido. Para voltar: /teclado", {reply_markup: {remove_keyboard: true}});
   if (cmd === "liq" || cmd === "liquidacoes") return diga(await textoLiq(m && MOEDAS_LIQ.includes(m) ? m : null));
   if (cmd === "noticias" || cmd === "news") return diga(await textoNoticias());
   if (cmd === "mapa") { if (!m) return diga("Escolha a moeda do mapa:", botoesMoeda("mapa", MOEDAS_LIQ)); if (!MOEDAS_LIQ.includes(m)) return diga("O mapa do bot existe para BTC, ETH, SOL e XRP."); return diga(await textoMapa(m)); }
