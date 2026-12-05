@@ -155,6 +155,9 @@ async function gerar(){
   // as velas ainda seriam do BTC (aconteceu em 04/12 às 11:22). Confere com o 1h baixado agora para esta moeda.
   const pVel = velas.length ? velas[velas.length - 1].close : null, pH1 = H1 ? H1[H1.length - 1].c : null;
   const preco = pVel && (!pH1 || Math.abs(pVel / pH1 - 1) < 0.05) ? pVel : pH1;
+  // o mapa de liquidações é global do gráfico: congela agora (só se for desta moeda), porque a seção 10 roda depois de esperar a 2ª fonte
+  // e, gerando relatórios em sequência, o gráfico já pode ter trocado de moeda (aconteceu em 05/12: zona do ETH no relatório do BTC)
+  const mapaR = mapa && mapa.shorts && (!mapa.simb || mapa.simb === s) ? mapa : null;
   const L = [];
   L.push(`RELATÓRIO LIQMAP — ${base} (${s}, Binance Futuros perpétuo) — ${dataHora(agora)} (horário de Brasília)`);
   L.push(`Gerado automaticamente pelo site LiqMap com dados públicos (Binance, CoinMetrics, alternative.me, Farside, DefiLlama). Use como dados de mercado no lugar de prints.`);
@@ -194,12 +197,12 @@ async function gerar(){
 
   // 4. mapa de liquidações
   L.push("4) MAPA DE LIQUIDAÇÕES (estimativa do LiqMap a partir do open interest e da alavancagem)");
-  if (mapa && mapa.shorts) {
+  if (mapaR) {
     const fmt = z => `${P(z.preco)} (${pc(z.dist)}) ${us(z.valor)}`;
-    L.push("- Maiores zonas ACIMA do preço (liquidam SHORTS se o preço subir): " + (mapa.shorts.filter(z => z.dist > 0 && z.dist <= 25).map(fmt).join("; ") || "nenhuma relevante até +25%"));
-    L.push("- Maiores zonas ABAIXO do preço (liquidam LONGS se o preço cair): " + (mapa.longs.filter(z => z.dist < 0 && z.dist >= -25).map(fmt).join("; ") || "nenhuma relevante até −25%"));
-    L.push(mapa.s5 + mapa.l5 > 0
-      ? `- Total estimado a até 5% do preço: shorts ${us(mapa.s5)} acima · longs ${us(mapa.l5)} abaixo → ${mapa.s5 > mapa.l5 * 1.15 ? "mais combustível para alta (short squeeze)" : mapa.l5 > mapa.s5 * 1.15 ? "mais combustível para queda (cascata de longs)" : "equilibrado"}`
+    L.push("- Maiores zonas ACIMA do preço (liquidam SHORTS se o preço subir): " + (mapaR.shorts.filter(z => z.dist > 0 && z.dist <= 25).map(fmt).join("; ") || "nenhuma relevante até +25%"));
+    L.push("- Maiores zonas ABAIXO do preço (liquidam LONGS se o preço cair): " + (mapaR.longs.filter(z => z.dist < 0 && z.dist >= -25).map(fmt).join("; ") || "nenhuma relevante até −25%"));
+    L.push(mapaR.s5 + mapaR.l5 > 0
+      ? `- Total estimado a até 5% do preço: shorts ${us(mapaR.s5)} acima · longs ${us(mapaR.l5)} abaixo → ${mapaR.s5 > mapaR.l5 * 1.15 ? "mais combustível para alta (short squeeze)" : mapaR.l5 > mapaR.s5 * 1.15 ? "mais combustível para queda (cascata de longs)" : "equilibrado"}`
       : "- A até 5% do preço não há zona de liquidação relevante (já foram limpas): o preço está numa área sem combustível próximo de nenhum dos lados");
   } else L.push("- mapa ainda não calculado nesta tela (ligue o mapa de liquidação no gráfico)");
   L.push("");
@@ -404,7 +407,7 @@ async function gerar(){
     // em dólar também: a 2ª fonte (Coinalyze) soma em dólar, então a comparação tem de ser na mesma unidade
     const oi24usd = oiAg && oiH && oiH.length && +oiH[0].sumOpenInterestValue && preco ? (+oiAg.openInterest * preco / +oiH[0].sumOpenInterestValue - 1) * 100 : null;
     const fundoN = fundo && fundo.out ? fundo.out.filter(x => x.st === 2).length : null, fundoT = fundo && fundo.out ? fundo.out.length : 10;
-    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, oi24usd, lq, mapa, fundoN, fundoT}));
+    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, oi24usd, lq, mapa: mapaR, fundoN, fundoT}));
   } catch (e) { L.push("10) CONFERÊNCIA COM SEGUNDA FONTE: erro (" + e.message + ")"); }
   L.push("");
   L.push("Observação: estimativas e indicadores técnicos; não é recomendação de investimento.");
