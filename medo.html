@@ -127,8 +127,17 @@ function cartoes(){
 function desenhar(){
   const cv = $("cv"), box = $("graf"), dpr = window.devicePixelRatio || 1, W = box.clientWidth - 20, H = box.clientHeight - 20;
   cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
-  const s = jan ? F.slice(-jan) : F, n = s.length;
   const esq = 8, dir = 46, topo = 8, base = 22, w = W - esq - dir, h = H - topo - base;
+  // períodos longos têm mais dias que pixels: junta os dias em blocos (média do índice e do volume, último preço do bloco)
+  // para a linha não virar um borrão — como fazem os sites de gráfico ao afastar o zoom
+  const bruto = jan ? F.slice(-jan) : F, k = Math.max(1, Math.ceil(bruto.length / (w / 2.2)));
+  const s = [];
+  for (let i = 0; i < bruto.length; i += k) {
+    const bl = bruto.slice(i, i + k), bs = bl.map(p => B.get(p.t)).filter(Boolean);
+    s.push({t: bl[0].t, tf: bl[bl.length - 1].t, v: Math.round(bl.reduce((a, p) => a + p.v, 0) / bl.length), mn: Math.min(...bl.map(p => p.v)), mx: Math.max(...bl.map(p => p.v)),
+      p: bs.length ? bs[bs.length - 1].p : null, vol: bs.length ? bs.reduce((a, b) => a + b.vol, 0) / bs.length : 0});
+  }
+  const n = s.length;
   const x = i => esq + (i + 0.5) / n * w, y = v => topo + h - v / 100 * h;
   // faixas de medo extremo e ganância extrema
   g.fillStyle = "rgba(46,125,50,.10)"; g.fillRect(esq, y(100), w, y(75) - y(100));
@@ -138,28 +147,29 @@ function desenhar(){
   g.fillStyle = "#d32f2f"; g.fillText("Medo extremo", esq + w - 85, y(0) - 6);
   for (const v of [0, 25, 50, 75, 100]) { g.strokeStyle = "#eef0f4"; g.beginPath(); g.moveTo(esq, y(v)); g.lineTo(esq + w, y(v)); g.stroke(); g.fillStyle = "#787b86"; g.fillText(v, esq + w + 8, y(v) + 4); }
   // volume (fundo)
-  const vs = s.map(p => (B.get(p.t) || {}).vol || 0), vmax = Math.max(...vs) || 1;
+  const vs = s.map(p => p.vol || 0), vmax = Math.max(...vs) || 1;
   g.fillStyle = "rgba(160,185,225,.45)"; g.beginPath(); g.moveTo(x(0), y(0));
   vs.forEach((v, i) => g.lineTo(x(i), y(0) - v / vmax * h * 0.22)); g.lineTo(x(n - 1), y(0)); g.closePath(); g.fill();
   // preço (escala logarítmica própria)
-  const ps = s.map(p => (B.get(p.t) || {}).p).filter(Boolean);
+  const ps = s.map(p => p.p).filter(Boolean);
   if (ps.length) { const lo = Math.log(Math.min(...ps) * 0.95), hi = Math.log(Math.max(...ps) * 1.05), yp = p => topo + h - (Math.log(p) - lo) / (hi - lo) * h;
     g.strokeStyle = "#9598a1"; g.lineWidth = 1.6; g.beginPath(); let ini = true;
-    s.forEach((p, i) => { const b = B.get(p.t); if (!b) return; ini ? g.moveTo(x(i), yp(b.p)) : g.lineTo(x(i), yp(b.p)); ini = false; }); g.stroke(); }
+    s.forEach((p, i) => { if (!p.p) return; ini ? g.moveTo(x(i), yp(p.p)) : g.lineTo(x(i), yp(p.p)); ini = false; }); g.stroke(); }
   // índice com a cor da zona em cada trecho
   g.lineWidth = 2;
   for (let i = 1; i < n; i++) { g.strokeStyle = COR((s[i].v + s[i - 1].v) / 2); g.beginPath(); g.moveTo(x(i - 1), y(s[i - 1].v)); g.lineTo(x(i), y(s[i].v)); g.stroke(); }
-  // valor atual
-  const u = s[n - 1]; g.fillStyle = COR(u.v); g.beginPath(); g.roundRect ? g.roundRect(esq + w + 2, y(u.v) - 9, 34, 18, 4) : g.rect(esq + w + 2, y(u.v) - 9, 34, 18); g.fill();
+  // valor atual (o de hoje, não a média do último bloco)
+  const u = F[F.length - 1]; g.fillStyle = COR(u.v); g.beginPath(); g.roundRect ? g.roundRect(esq + w + 2, y(u.v) - 9, 34, 18, 4) : g.rect(esq + w + 2, y(u.v) - 9, 34, 18); g.fill();
   g.fillStyle = "#fff"; g.font = "bold 12px -apple-system,Segoe UI,sans-serif"; g.fillText(u.v, esq + w + 12, y(u.v) + 4);
   // datas
   g.fillStyle = "#787b86"; g.font = "11px -apple-system,Segoe UI,sans-serif";
   for (let k = 0; k <= 6; k++) { const i = Math.min(n - 1, Math.round(k / 6 * (n - 1))), d = new Date(s[i].t * 1000);
     const txt = jan && jan <= 30 ? d.toLocaleDateString("pt-BR", {day: "2-digit", month: "2-digit", timeZone: "UTC"}) : d.toLocaleDateString("pt-BR", {month: "short", year: "2-digit", timeZone: "UTC"});
     g.fillText(txt, Math.min(esq + w - 40, Math.max(esq, x(i) - 18)), H - 4); }
-  $("info").textContent = `${dataBR(s[0].t)} a ${dataBR(u.t)}`;
-  cv.onmousemove = ev => { const r = cv.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor((ev.clientX - r.left - esq) / w * n))), p = s[i], b = B.get(p.t) || {}, d = $("dica");
-    d.style.display = "block"; d.innerHTML = `<b>${dataBR(p.t)}</b><br>Medo e Ganância: <b style="color:${COR(p.v)}">${p.v} ${ZONA(p.v)}</b>` + (b.p ? `<br>BTC: $${Math.round(b.p).toLocaleString("pt-BR")}<br>volume: ${usd(b.vol)}` : "");
+  $("info").textContent = `${dataBR(s[0].t)} a ${dataBR(u.t)}` + (k > 1 ? ` · cada ponto = média de ${k} dias` : "");
+  cv.onmousemove = ev => { const r = cv.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor((ev.clientX - r.left - esq) / w * n))), p = s[i], d = $("dica");
+    d.style.display = "block"; d.innerHTML = `<b>${k > 1 ? dataBR(p.t) + " a " + dataBR(p.tf) : dataBR(p.t)}</b><br>Medo e Ganância: <b style="color:${COR(p.v)}">${p.v} ${ZONA(p.v)}</b>` + (k > 1 ? ` <span style="color:#787b86">(média; mín ${p.mn}, máx ${p.mx})</span>` : "") +
+      (p.p ? `<br>BTC: $${Math.round(p.p).toLocaleString("pt-BR")}<br>volume${k > 1 ? " médio" : ""}: ${usd(p.vol)}` : "");
     d.style.left = Math.min(ev.clientX - r.left + 16, W - 190) + "px"; d.style.top = "12px"; };
   cv.onmouseleave = () => { $("dica").style.display = "none"; };
 }
