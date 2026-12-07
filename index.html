@@ -396,6 +396,7 @@ const INDICADORES = [
   {id: "mmsem", nome: "Médias de ciclo (200 e 350 semanas)", desc: "MMS semanais de longo prazo, desenhadas em qualquer tempo gráfico", padrao: false},
   {id: "agr",   nome: "Agressão de mercado",    desc: "volume de compra × venda agressiva por candle", padrao: false},
   {id: "mvrv",  nome: "MVRV (on-chain)",        desc: "valor de mercado ÷ valor realizado · diário (CoinMetrics)", padrao: false},
+  {id: "fng",   nome: "Medo e Ganância (Fear & Greed)", desc: "sentimento do mercado cripto, 0 a 100 · diário (alternative.me)", padrao: false},
   {id: "rsi",   nome: "IFR / RSI",              desc: "força relativa: 70 sobrecompra, 30 sobrevenda", padrao: false},
   {id: "macd",  nome: "MACD",                   desc: "cruzamento de médias: força e virada de tendência", padrao: false}
 ];
@@ -583,7 +584,7 @@ function calcIndicadores(v, oiPorT){
   const rsi = cfg.ind.rsi ? calcRSI(v, cfg.rsiPer) : [];
   const macd = cfg.ind.macd ? calcMACD(v, ...periodosMACD(cfg.macdPer)) : {h: [], m: [], s: []};
   const agr = v.map(k => ({time: k.time, value: k.b})), agrV = v.map(k => ({time: k.time, value: -(k.q - k.b)}));
-  return {vol, delta, cvd, vwap, oi, z, nivel, mms, rsi, agr, agrV, mvrv: serieMVRV(v), macd: macd.h, macdV: macd.m, macdS: macd.s};
+  return {vol, delta, cvd, vwap, oi, z, nivel, mms, rsi, agr, agrV, mvrv: serieMVRV(v), fng: serieFNG(v), macd: macd.h, macdV: macd.m, macdS: macd.s};
 }
 // ---------- POCs nuas diárias e semanais ----------
 // perfil de volume de cada dia/semana (UTC) com candles de 30 min dos últimos ~60 dias;
@@ -1131,6 +1132,32 @@ function serieMVRV(v){
   }
   return out;
 }
+// ---------- Medo e Ganância (Fear & Greed Index, alternative.me): um valor por dia para o cripto todo ----------
+const fngCache = {dias: [], val: [], quando: 0};
+async function carregarFNG(){
+  if (!cfg.ind.fng || fngCache.carregando || (fngCache.dias.length && Date.now() - fngCache.quando < 3600e3)) return;
+  fngCache.carregando = true;
+  try {
+    let dias = [], val = [];
+    if (DEMO) { for (let d = Math.floor(Date.now() / 864e5) - 2000; d <= Math.floor(Date.now() / 864e5); d++) { dias.push(d * 86400); val.push(Math.round(50 + 35 * Math.sin(d / 40) + 10 * Math.sin(d / 7))); } }
+    else { const r = await fetch("https://api.alternative.me/fng/?limit=0"); if (!r.ok) throw new Error("alternative.me " + r.status);
+      const d = (await r.json()).data.slice().reverse(); dias = d.map(x => +x.timestamp); val = d.map(x => +x.value); }
+    Object.assign(fngCache, {dias, val, quando: Date.now(), erro: false});
+  } catch (e) { console.warn("Medo e Ganância indisponível:", e); Object.assign(fngCache, {quando: Date.now() - 3300e3, erro: true}); }
+  fngCache.carregando = false;
+  if (velas.length && cfg.ind.fng) { ind = calcIndicadores(velas, oiPorT); preencherSeries(); atualizarLegenda(); }
+}
+const corFNG = x => x < 25 ? "#d32f2f" : x < 45 ? "#f57c00" : x < 55 ? "#9e9e9e" : x < 75 ? "#7cb342" : "#2e7d32";
+const zonaFNG = x => x < 25 ? "Medo extremo" : x < 45 ? "Medo" : x < 55 ? "Neutro" : x < 75 ? "Ganância" : "Ganância extrema";
+function serieFNG(v){
+  if (!cfg.ind.fng || !fngCache.dias.length) return [];
+  const c = fngCache, out = []; let j = 0;
+  for (const k of v) {
+    while (j + 1 < c.dias.length && c.dias[j + 1] <= k.time) j++;
+    if (c.dias[j] <= k.time && k.time - c.dias[j] < 3 * 86400) out.push({time: k.time, value: c.val[j], color: corFNG(c.val[j])});
+  }
+  return out;
+}
 function zonaMVRV(x){ return x < 1 ? "abaixo do custo médio (barato)" : x < 2.4 ? "neutro" : x < 3.5 ? "aquecido" : "sobrevalorizado (caro)"; }
 // ---------- médias móveis e IFR ----------
 const CORES_MM = ["#f5a300", "#e91e63", "#131722", "#00897b", "#7e57c2", "#1e88e5"];
@@ -1257,6 +1284,13 @@ function criarPainel(id){
       priceFormat: {type: "custom", formatter: x => x.toFixed(2).replace(".", ","), minMove: 0.01}});
     for (const [nv, cor] of [[1, "#1565c0"], [3.5, "#e65100"]])
       s.createPriceLine({price: nv, color: cor, lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: true, axisLabelColor: cor, axisLabelTextColor: "#ffffff"});
+  } else if (id === "fng") {
+    s = ch.addLineSeries({color: "#9e9e9e", lineWidth: 2, priceLineVisible: false, crosshairMarkerVisible: true,
+      priceFormat: {type: "custom", formatter: x => String(Math.round(x)), minMove: 1},
+      autoscaleInfoProvider: () => ({priceRange: {minValue: 0, maxValue: 100}})});
+    ch.priceScale("right").applyOptions({scaleMargins: {top: 0.08, bottom: 0.08}});
+    for (const [nv, cor, est] of [[75, "#2e7d32", LWC.LineStyle.Dashed], [50, "#c3c6ce", LWC.LineStyle.Dotted], [25, "#d32f2f", LWC.LineStyle.Dashed]])
+      s.createPriceLine({price: nv, color: cor, lineWidth: 1, lineStyle: est, axisLabelVisible: nv !== 50, axisLabelColor: cor, axisLabelTextColor: "#ffffff"});
   } else if (id === "macd") {
     const fm = {type: "custom", formatter: x => (Math.abs(x) >= 100 ? x.toFixed(1) : Math.abs(x) >= 1 ? x.toFixed(2) : x.toFixed(4)).replace(".", ","), minMove: 0.0001};
     s = ch.addHistogramSeries({priceFormat: fm, priceLineVisible: false, lastValueVisible: false});
@@ -1361,16 +1395,16 @@ function aplicarIndicadores(){
   if (spotLigado !== cfg.ind.spot) { spotLigado = cfg.ind.spot; conectarSpot(); }
   if (derivLigado !== cfg.ind.deriv) { derivLigado = cfg.ind.deriv; iniciarDeriv(); }
   const faixaAntes = chart.timeScale().getVisibleLogicalRange();   // painel novo nasce com outra janela; mantém a atual
-  carregarMVRV();
+  carregarMVRV(); carregarFNG();
   sVol.applyOptions({visible: cfg.ind.vol});
   if (velas.length) { ind = calcIndicadores(velas, oiPorT); aplicarVelas(); }
   sVwap.applyOptions({visible: cfg.ind.vwap});
-  for (const id of ["delta", "agr", "cvd", "oi", "rsi", "macd", "mvrv"]) {
+  for (const id of ["delta", "agr", "cvd", "oi", "rsi", "macd", "mvrv", "fng"]) {
     if (cfg.ind[id] && !paineis[id]) criarPainel(id);
     if (!cfg.ind[id] && paineis[id]) removerPainel(id);
   }
   // só o painel mais baixo mostra o eixo de tempo
-  const ordem = ["delta", "agr", "cvd", "oi", "rsi", "macd", "mvrv"].filter(id => paineis[id]);
+  const ordem = ["delta", "agr", "cvd", "oi", "rsi", "macd", "mvrv", "fng"].filter(id => paineis[id]);
   ordem.forEach(id => $("graf").append(paineis[id].div));
   chart.timeScale().applyOptions({visible: ordem.length === 0});
   ordem.forEach((id, i) => paineis[id].chart.timeScale().applyOptions({visible: i === ordem.length - 1}));
@@ -1657,7 +1691,7 @@ function atualizarLegenda(param){
   if (extra.length) linhas.push(el("div", {}, ...extra));
   leg.replaceChildren(...linhas);
   // rótulos dos painéis
-  const nomes = {delta: "Delta de volume", cvd: "CVD", oi: "Open Interest", rsi: "IFR " + cfg.rsiPer, agr: "Agressão", mvrv: "MVRV"};
+  const nomes = {delta: "Delta de volume", cvd: "CVD", oi: "Open Interest", rsi: "IFR " + cfg.rsiPer, agr: "Agressão", mvrv: "MVRV", fng: "Medo e Ganância"};
   for (const [id, p] of Object.entries(paineis)) {
     const pt = ind ? (ind[id] || []).find(x => x.time === k.time) : null;
     const cor = id === "delta" ? (pt && pt.value >= 0 ? "up" : "down") : "";
@@ -1665,6 +1699,11 @@ function atualizarLegenda(param){
       const pc = Math.round(k.b / (k.q || 1) * 100);
       p.rot.replaceChildren(el("span", {class: "v"}, "Agressão  compra "), el("b", {class: "up"}, usd(k.b) + " (" + pc + "%)"),
         el("span", {class: "v"}, "  venda "), el("b", {class: "down"}, usd(k.q - k.b) + " (" + (100 - pc) + "%)"));
+    } else if (id === "fng") {
+      if (!pt) p.rot.replaceChildren(el("span", {class: "v"}, "Medo e Ganância  " + (fngCache.erro ? "fonte indisponível agora (alternative.me)" : fngCache.carregando ? "carregando…" : "—")));
+      else { const n = fngCache.dias.length, u = fngCache.val[n - 1], m7 = Math.round(fngCache.val.slice(-7).reduce((a, x) => a + x, 0) / Math.min(7, n)), m30 = Math.round(fngCache.val.slice(-30).reduce((a, x) => a + x, 0) / Math.min(30, n));
+        p.rot.replaceChildren(el("span", {class: "v"}, "Medo e Ganância (diário)  "), el("b", {style: "color:" + corFNG(pt.value)}, pt.value + " " + zonaFNG(pt.value)),
+          el("span", {class: "v"}, `  · hoje ${u} · média 7d ${m7} · 30d ${m30}`)); }
     } else if (id === "mvrv") {
       const c = mvrvCache[MVRV_ATIVO[cfg.simbolo]];
       if (!MVRV_ATIVO[cfg.simbolo]) p.rot.replaceChildren(el("span", {class: "v"}, "MVRV  só para BTC e ETH"));
@@ -1921,7 +1960,7 @@ async function recalcular(manterZoom){
     chart.timeScale().setVisibleLogicalRange(alvo);
     espelharFaixa(chart, alvo);
     assinatura = "";
-    atualizarLegenda(); desenharZonas(); atualizarDicaLiq(); carregarMVRV();
+    atualizarLegenda(); desenharZonas(); atualizarDicaLiq(); carregarMVRV(); carregarFNG();
     if (DEMO && cfg.ind.spot && spot == null) conectarSpot();
     $("status").textContent = (mapa.barrasOI ? "" : "Sem Open Interest para o período · ") + (baseMapa(cfg.tf) === "1d" && cfg.tf !== "1d" ? "Mapa dos últimos 30 dias · " : "") + "Mapa de " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}) + (DEMO ? " · DADOS DE TESTE" : "");
     $("status2").textContent = (DEMO ? "Teste · " : "") + "Mapa " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
