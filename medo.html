@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medo e Ganância — LiqMap</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg?v=2">
+<style>
+:root{
+  --bg:#ffffff;--panel:#ffffff;--panel2:#f0f3fa;--line:#e0e3eb;--hover:#f0f3fa;
+  --txt:#131722;--sub:#787b86;--up:#089981;--down:#f23645;--accent:#2962ff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Segoe UI",sans-serif}
+.top{display:flex;align-items:center;gap:2px;height:44px;padding:0 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;overflow-x:auto;scrollbar-width:none}
+.marca{font-weight:700;letter-spacing:.2px;padding:0 10px 0 4px;white-space:nowrap;color:var(--txt);text-decoration:none}
+.marca span{color:var(--accent)}
+.marca .logo{width:20px;height:20px;vertical-align:-4px;margin-right:6px;border-radius:5px}
+.sep{width:1px;height:24px;background:var(--line);margin:0 6px;flex:0 0 auto}
+.btn{background:transparent;border:0;border-radius:4px;padding:6px 8px;cursor:pointer;white-space:nowrap;text-decoration:none;color:var(--txt);font:inherit}
+.btn:hover{background:var(--hover)}
+.btn.ativo{color:var(--accent);font-weight:600}
+.status{color:var(--sub);font-size:12px;white-space:nowrap}
+.conteudo{max-width:1300px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:15px;margin:26px 0 10px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+h2 small{font-weight:400;color:var(--sub);font-size:12px}
+.sub{color:var(--sub);font-size:12.5px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:16px}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card .k{color:var(--sub);font-size:12px}
+.card .v{font-size:22px;font-weight:600;margin:2px 0 6px;font-variant-numeric:tabular-nums}
+.card .linha{display:flex;justify-content:space-between;font-size:12.5px;font-variant-numeric:tabular-nums;padding:2px 0}
+.card .linha span:first-child{color:var(--sub)}
+.tabela{border:1px solid var(--line);border-radius:10px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;min-width:620px}
+th{font-weight:500;color:var(--sub);text-align:right;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none}
+th:first-child,td:first-child{text-align:left}
+th.ord::after{content:" ▼";font-size:9px}
+th.ord.asc::after{content:" ▲"}
+td{padding:11px 14px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-size:13.5px}
+tr:last-child td{border-bottom:0}
+tr:hover td{background:#fafbfd}
+td.nome{display:flex;align-items:center;gap:10px;font-weight:500}
+td.nome img{width:22px;height:22px;border-radius:50%}
+td.nome .n{color:var(--sub);font-weight:400;width:18px;text-align:right}
+td.nome small{color:var(--sub);font-weight:400}
+.up{color:var(--up)}.down{color:var(--down)}.k{color:var(--sub)}
+.grafico{border:1px solid var(--line);border-radius:10px;padding:10px;position:relative;height:240px}
+.grafico canvas{width:100%;height:100%;display:block}
+.abas{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.abas button{border:0;background:transparent;padding:5px 12px;cursor:pointer;font:inherit;color:var(--sub)}
+.abas button.on{background:var(--accent);color:#fff}
+.nota{color:var(--sub);font-size:12px;line-height:1.6;margin-top:10px}
+.dica{position:absolute;pointer-events:none;background:#fff;border:1px solid #d1d4dc;border-radius:6px;padding:5px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;white-space:nowrap}
+@media (max-width:760px){ .top .status{display:none} h1{font-size:17px} .conteudo{padding:12px 8px 30px} }
+.grafico{height:460px}
+.selo{display:inline-block;min-width:34px;text-align:center;color:#fff;border-radius:6px;padding:2px 8px;font-weight:700}
+.legenda{display:flex;gap:16px;flex-wrap:wrap;color:var(--sub);font-size:12px;margin:6px 0 10px}
+.legenda i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.medidor{height:10px;border-radius:5px;background:linear-gradient(90deg,#d32f2f,#f57c00 30%,#fbc02d 50%,#9ccc65 70%,#2e7d32);position:relative;margin:10px 0 4px}
+.medidor b{position:absolute;top:-5px;width:4px;height:20px;background:#131722;border-radius:2px}
+</style>
+</head>
+<body>
+<div class="top">
+  <a class="marca" href="./"><img src="logo.svg?v=2" alt="" class="logo">Liq<span>Map</span></a>
+  <div class="sep"></div>
+  <a class="btn" href="./">Gráfico</a>
+  <a class="btn" href="fundo.html">Painel de fundo</a>
+  <a class="btn" href="futuros.html">Futuros</a>
+  <a class="btn" href="heatmap.html">Heatmap do livro</a>
+  <a class="btn" href="ordens-hl.html">Ordens HL</a>
+  <a class="btn" href="carteiras.html">Carteiras</a>
+  <a class="btn" href="retornos.html">Retornos</a>
+  <a class="btn" href="livro.html">Livro de ofertas</a>
+  <a class="btn" href="fluxos.html">Fluxos</a>
+  <a class="btn ativo" href="medo.html">Medo e Ganância</a>
+  <span style="flex:1"></span>
+  <span class="status" id="status">carregando…</span>
+</div>
+<div class="conteudo">
+  <h1>Índice de Medo e Ganância (Fear &amp; Greed)</h1>
+  <div class="sub">Sentimento do mercado cripto de 0 (medo extremo) a 100 (ganância extrema), um valor por dia, comparado com o preço e o volume do Bitcoin.</div>
+  <div class="cards" id="cards"></div>
+  <h2>Gráfico <small id="info"></small>
+    <span class="abas" id="abas"><button data-v="30">30 dias</button><button data-v="365">1 ano</button><button data-v="1095" class="on">3 anos</button><button data-v="0">Tudo</button></span></h2>
+  <div class="legenda"><span><i style="background:linear-gradient(90deg,#d32f2f,#fbc02d,#2e7d32)"></i>Medo e Ganância (cor = zona)</span><span><i style="background:#9598a1"></i>Preço do Bitcoin</span><span><i style="background:#c5d3ea"></i>Volume do Bitcoin</span></div>
+  <div class="grafico" id="graf"><canvas id="cv"></canvas><div class="dica" id="dica"></div></div>
+  <p class="nota"><b>Como ler:</b> abaixo de 25 (faixa vermelha) o mercado está com <b>medo extremo</b> — historicamente perto de fundos e boas zonas de compra no longo prazo; acima de 75 (faixa verde) está com <b>ganância extrema</b> — perto de topos e de correções. O índice <b>atrasa</b> (reflete o que já aconteceu), então use para confirmar outros sinais, como no Painel de fundo.
+  Fonte: alternative.me (volatilidade, volume, redes sociais, dominância e tendências de busca), histórico desde fevereiro de 2018. Preço e volume: Binance (BTC/USDT à vista).</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const COR = v => v < 25 ? "#d32f2f" : v < 45 ? "#f57c00" : v < 55 ? "#fbc02d" : v < 75 ? "#9ccc65" : "#2e7d32";
+const ZONA = v => v < 25 ? "Medo extremo" : v < 45 ? "Medo" : v < 55 ? "Neutro" : v < 75 ? "Ganância" : "Ganância extrema";
+const usd = x => "$" + (x >= 1e9 ? (x / 1e9).toFixed(2).replace(".", ",") + " bi" : x >= 1e6 ? (x / 1e6).toFixed(1).replace(".", ",") + " mi" : Math.round(x).toLocaleString("pt-BR"));
+const dataBR = t => new Date(t * 1000).toLocaleDateString("pt-BR", {timeZone: "UTC"});
+let F = [], B = new Map(), jan = 1095;
+async function carregar(){
+  try {
+    const fj = await (await fetch("https://api.alternative.me/fng/?limit=0")).json();
+    F = fj.data.map(x => ({t: +x.timestamp, v: +x.value})).reverse();
+    let ini = F[0].t * 1000, kl = [];
+    for (let i = 0; i < 5 && ini < Date.now(); i++) {
+      const r = await (await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d&startTime=${ini}&limit=1000`)).json();
+      if (!r.length) break; kl = kl.concat(r); ini = +r[r.length - 1][0] + 864e5;
+    }
+    for (const k of kl) B.set(Math.floor(+k[0] / 1000), {p: +k[4], vol: +k[7]});
+    $("status").textContent = "atualizado " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
+    cartoes(); desenhar();
+  } catch (e) { $("status").textContent = "fonte indisponível agora"; console.error(e); }
+}
+function cartoes(){
+  const n = F.length, u = F[n - 1], med = k => Math.round(F.slice(-k).reduce((a, x) => a + x.v, 0) / Math.min(k, n));
+  const ago = d => F[Math.max(0, n - 1 - d)].v;
+  const d30 = F.slice(-365), min = d30.reduce((a, x) => x.v < a.v ? x : a), max = d30.reduce((a, x) => x.v > a.v ? x : a);
+  let seq = 0; for (let i = n - 1; i >= 0 && F[i].v < 25; i--) seq++;
+  const card = (k, v, extra) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div>${extra || ""}</div>`;
+  const selo = v => `<span class="selo" style="background:${COR(v)}">${v}</span>`;
+  $("cards").innerHTML =
+    card("Hoje", `${selo(u.v)} <span style="font-size:15px;color:${COR(u.v)}">${ZONA(u.v)}</span>`, `<div class="medidor"><b style="left:calc(${u.v}% - 2px)"></b></div><div class="linha"><span>${seq ? `${seq} dia(s) seguidos em medo extremo` : "fora do medo extremo"}</span></div>`) +
+    card("Comparação", "", `<div class="linha"><span>ontem</span><b style="color:${COR(ago(1))}">${ago(1)} ${ZONA(ago(1))}</b></div><div class="linha"><span>semana passada</span><b style="color:${COR(ago(7))}">${ago(7)} ${ZONA(ago(7))}</b></div><div class="linha"><span>mês passado</span><b style="color:${COR(ago(30))}">${ago(30)} ${ZONA(ago(30))}</b></div>`) +
+    card("Médias", "", `<div class="linha"><span>7 dias</span><b>${med(7)}</b></div><div class="linha"><span>30 dias</span><b>${med(30)}</b></div><div class="linha"><span>1 ano</span><b>${med(365)}</b></div>`) +
+    card("Último ano", "", `<div class="linha"><span>mínimo</span><b style="color:${COR(min.v)}">${min.v} em ${dataBR(min.t)}</b></div><div class="linha"><span>máximo</span><b style="color:${COR(max.v)}">${max.v} em ${dataBR(max.t)}</b></div>`);
+}
+function desenhar(){
+  const cv = $("cv"), box = $("graf"), dpr = window.devicePixelRatio || 1, W = box.clientWidth - 20, H = box.clientHeight - 20;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const s = jan ? F.slice(-jan) : F, n = s.length;
+  const esq = 8, dir = 46, topo = 8, base = 22, w = W - esq - dir, h = H - topo - base;
+  const x = i => esq + (i + 0.5) / n * w, y = v => topo + h - v / 100 * h;
+  // faixas de medo extremo e ganância extrema
+  g.fillStyle = "rgba(46,125,50,.10)"; g.fillRect(esq, y(100), w, y(75) - y(100));
+  g.fillStyle = "rgba(211,47,47,.10)"; g.fillRect(esq, y(25), w, y(0) - y(25));
+  g.font = "11px -apple-system,Segoe UI,sans-serif";
+  g.fillStyle = "#2e7d32"; g.fillText("Ganância extrema", esq + w - 105, y(100) + 14);
+  g.fillStyle = "#d32f2f"; g.fillText("Medo extremo", esq + w - 85, y(0) - 6);
+  for (const v of [0, 25, 50, 75, 100]) { g.strokeStyle = "#eef0f4"; g.beginPath(); g.moveTo(esq, y(v)); g.lineTo(esq + w, y(v)); g.stroke(); g.fillStyle = "#787b86"; g.fillText(v, esq + w + 8, y(v) + 4); }
+  // volume (fundo)
+  const vs = s.map(p => (B.get(p.t) || {}).vol || 0), vmax = Math.max(...vs) || 1;
+  g.fillStyle = "rgba(160,185,225,.45)"; g.beginPath(); g.moveTo(x(0), y(0));
+  vs.forEach((v, i) => g.lineTo(x(i), y(0) - v / vmax * h * 0.22)); g.lineTo(x(n - 1), y(0)); g.closePath(); g.fill();
+  // preço (escala logarítmica própria)
+  const ps = s.map(p => (B.get(p.t) || {}).p).filter(Boolean);
+  if (ps.length) { const lo = Math.log(Math.min(...ps) * 0.95), hi = Math.log(Math.max(...ps) * 1.05), yp = p => topo + h - (Math.log(p) - lo) / (hi - lo) * h;
+    g.strokeStyle = "#9598a1"; g.lineWidth = 1.6; g.beginPath(); let ini = true;
+    s.forEach((p, i) => { const b = B.get(p.t); if (!b) return; ini ? g.moveTo(x(i), yp(b.p)) : g.lineTo(x(i), yp(b.p)); ini = false; }); g.stroke(); }
+  // índice com a cor da zona em cada trecho
+  g.lineWidth = 2;
+  for (let i = 1; i < n; i++) { g.strokeStyle = COR((s[i].v + s[i - 1].v) / 2); g.beginPath(); g.moveTo(x(i - 1), y(s[i - 1].v)); g.lineTo(x(i), y(s[i].v)); g.stroke(); }
+  // valor atual
+  const u = s[n - 1]; g.fillStyle = COR(u.v); g.beginPath(); g.roundRect ? g.roundRect(esq + w + 2, y(u.v) - 9, 34, 18, 4) : g.rect(esq + w + 2, y(u.v) - 9, 34, 18); g.fill();
+  g.fillStyle = "#fff"; g.font = "bold 12px -apple-system,Segoe UI,sans-serif"; g.fillText(u.v, esq + w + 12, y(u.v) + 4);
+  // datas
+  g.fillStyle = "#787b86"; g.font = "11px -apple-system,Segoe UI,sans-serif";
+  for (let k = 0; k <= 6; k++) { const i = Math.min(n - 1, Math.round(k / 6 * (n - 1))), d = new Date(s[i].t * 1000);
+    const txt = jan && jan <= 30 ? d.toLocaleDateString("pt-BR", {day: "2-digit", month: "2-digit", timeZone: "UTC"}) : d.toLocaleDateString("pt-BR", {month: "short", year: "2-digit", timeZone: "UTC"});
+    g.fillText(txt, Math.min(esq + w - 40, Math.max(esq, x(i) - 18)), H - 4); }
+  $("info").textContent = `${dataBR(s[0].t)} a ${dataBR(u.t)}`;
+  cv.onmousemove = ev => { const r = cv.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor((ev.clientX - r.left - esq) / w * n))), p = s[i], b = B.get(p.t) || {}, d = $("dica");
+    d.style.display = "block"; d.innerHTML = `<b>${dataBR(p.t)}</b><br>Medo e Ganância: <b style="color:${COR(p.v)}">${p.v} ${ZONA(p.v)}</b>` + (b.p ? `<br>BTC: $${Math.round(b.p).toLocaleString("pt-BR")}<br>volume: ${usd(b.vol)}` : "");
+    d.style.left = Math.min(ev.clientX - r.left + 16, W - 190) + "px"; d.style.top = "12px"; };
+  cv.onmouseleave = () => { $("dica").style.display = "none"; };
+}
+document.querySelectorAll("#abas button").forEach(b => b.onclick = () => { jan = +b.dataset.v; document.querySelectorAll("#abas button").forEach(x => x.classList.toggle("on", x === b)); if (F.length) desenhar(); });
+window.addEventListener("resize", () => { if (F.length) desenhar(); });
+carregar(); setInterval(carregar, 30 * 60e3);
+</script>
+</body>
+</html>
