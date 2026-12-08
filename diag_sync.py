@@ -202,7 +202,12 @@ def diag_carteiras():
             req = urllib.request.Request("https://api.hyperliquid.xyz/info", data=json.dumps({"type": "clearinghouseState", "user": c.get("addr")}).encode(), headers={"Content-Type": "application/json"})
             st = json.loads(urllib.request.urlopen(req, timeout=20).read())
             ps = [p["position"] for p in st.get("assetPositions", []) if float(p["position"].get("szi") or 0)]
-            print(f"  carteira {i + 1}: endereço válido={str(c.get('addr','')).startswith('0x') and len(c.get('addr',''))==42} · posições abertas {len(ps)} · conta US$ {round(float((st.get('marginSummary') or {}).get('accountValue') or 0))}")
+            req2 = urllib.request.Request("https://api.hyperliquid.xyz/info", data=json.dumps({"type": "userFills", "user": c.get("addr")}).encode(), headers={"Content-Type": "application/json"})
+            fs = json.loads(urllib.request.urlopen(req2, timeout=20).read())
+            ult = max((f["time"] for f in fs), default=0)
+            spot = json.loads(urllib.request.urlopen(urllib.request.Request("https://api.hyperliquid.xyz/info", data=json.dumps({"type": "spotClearinghouseState", "user": c.get("addr")}).encode(), headers={"Content-Type": "application/json"}), timeout=20).read())
+            sp = sum(1 for b in spot.get("balances", []) if float(b.get("total") or 0) > 0)
+            print(f"  carteira {i + 1}: posições abertas {len(ps)} · conta perp US$ {round(float((st.get('marginSummary') or {}).get('accountValue') or 0))} · saldos spot {sp} · última operação {time.strftime('%d/%m/%Y %H:%M', time.gmtime(ult / 1000)) if ult else 'nenhuma'} (UTC)")
         except Exception as e:
             print(f"  carteira {i + 1}: erro {e}")
 
