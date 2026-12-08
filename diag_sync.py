@@ -184,3 +184,31 @@ if __name__ == "__main__":
         diag_bot_linhas()
     except Exception as e:
         print("diag linhas do bot erro:", e)
+
+
+def diag_carteiras():
+    """Quantas carteiras estão na lista e quantas têm posição aberta agora (sem mostrar endereços)."""
+    import urllib.request
+    g = gh("/gists/" + achar_gist())
+    pac = conteudo(g, ARQ_SYNC) or {}
+    try:
+        cs = json.loads((pac.get("dados") or {}).get("liqmap-carteiras") or "[]")
+    except Exception:
+        cs = []
+    vivas = [c for c in cs if not c.get("del")]
+    print("carteiras na lista:", len(cs), "| ativas:", len(vivas), "| apagadas:", len(cs) - len(vivas), "| com sino (aviso):", sum(1 for c in vivas if c.get("notif")))
+    for i, c in enumerate(vivas[:15]):
+        try:
+            req = urllib.request.Request("https://api.hyperliquid.xyz/info", data=json.dumps({"type": "clearinghouseState", "user": c.get("addr")}).encode(), headers={"Content-Type": "application/json"})
+            st = json.loads(urllib.request.urlopen(req, timeout=20).read())
+            ps = [p["position"] for p in st.get("assetPositions", []) if float(p["position"].get("szi") or 0)]
+            print(f"  carteira {i + 1}: endereço válido={str(c.get('addr','')).startswith('0x') and len(c.get('addr',''))==42} · posições abertas {len(ps)} · conta US$ {round(float((st.get('marginSummary') or {}).get('accountValue') or 0))}")
+        except Exception as e:
+            print(f"  carteira {i + 1}: erro {e}")
+
+
+if __name__ == "__main__":
+    try:
+        diag_carteiras()
+    except Exception as e:
+        print("diag carteiras erro:", e)
