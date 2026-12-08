@@ -210,7 +210,10 @@ function estado(){
   const partes = [];
   partes.push(c ? "Sincronização: <b>ligada</b>" + (salvoNuvem ? " · salva às " + new Date(salvoNuvem).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}) : "") : "Sincronização: <b>desligada</b> (ligue em ⚙ Ajustes no gráfico para ter avisos 24h)");
   partes.push(cfg.ntfy ? "Celular (ntfy): <b>" + esc(cfg.ntfy) + "</b>" : "Celular: <b>não configurado</b> (⚙ Ajustes → Alertas no celular)");
-  if (vigia && vigia.ultimo) partes.push("Vigia 24h: última verificação há " + Math.max(0, Math.round((Date.now() / 1000 - vigia.ultimo) / 60)) + " min" + (vigia.carteiras ? " · " + Object.keys(vigia.carteiras).length + " carteira(s)" : " · <b>sem rastreio de carteiras ainda</b> (precisa atualizar o vigia)"));
+  if (vigia && vigia.ultimo) partes.push("Vigia 24h: última verificação há " + Math.max(0, Math.round((Date.now() / 1000 - vigia.ultimo) / 60)) + " min" + (() => { const nCel = lista.filter(c => !c.del && c.notif).length;
+    if (!nCel) return " · celular: nenhuma carteira com 📱 ligado (avisos só neste PC, com a página aberta)";
+    const n = typeof vigia.carteiras === "number" ? vigia.carteiras : vigia.carteiras ? Object.keys(vigia.carteiras).length : 0;
+    return " · celular: vigiando " + Math.max(n, nCel) + " carteira(s) com 📱"; })());
   partes.push("Notificação no navegador: <b>" + (!("Notification" in window) ? "indisponível" : Notification.permission === "granted" ? "ligada" : Notification.permission === "denied" ? "bloqueada" : "clique em Rastrear para permitir") + "</b>");
   $("estado").innerHTML = partes.map(p => "<span>" + p + "</span>").join("");
 }
