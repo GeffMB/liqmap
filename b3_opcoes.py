@@ -257,12 +257,16 @@ def main():
         datas = [(hoje - datetime.timedelta(days=i)).isoformat() for i in range(0, 12)
                  if (hoje - datetime.timedelta(days=i)).weekday() < 5]
 
+    falhas_rede = 0
     for d in datas:
         try:
             res = processar(d, ativos)
         except Exception as e:  # rede, B3 fora do ar etc.
             print(f"  erro em {d}: {e}")
             res = None
+            falhas_rede += 1
+            if falhas_rede >= 2:   # site da B3 fora do ar: nao adianta tentar os dias anteriores
+                break
         if res:
             with open(args.saida, "w", encoding="utf-8") as f:
                 json.dump(res, f, ensure_ascii=False, separators=(",", ":"))
@@ -270,6 +274,17 @@ def main():
             return 0
         print(f"  {d}: arquivos ainda nao publicados, tentando o pregao anterior")
     print("Nenhum pregao com arquivos disponiveis nos ultimos dias.")
+    # B3 instável (acontece de madrugada): se já há dados recentes, mantém e não marca falha;
+    # a próxima execução agendada atualiza. Só falha (e avisa) se os dados ficarem velhos.
+    try:
+        with open(args.saida, encoding="utf-8") as f:
+            ultimo = json.load(f).get("data")
+        dias = (datetime.date.today() - datetime.date.fromisoformat(ultimo)).days
+    except Exception:
+        ultimo, dias = None, 999
+    if falhas_rede and ultimo and dias <= 4:
+        print(f"::warning::Site da B3 nao respondeu; mantidos os dados do pregao de {ultimo}.")
+        return 0
     return 1
 
 
