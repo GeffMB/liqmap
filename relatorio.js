@@ -182,6 +182,17 @@ async function gerar(){
 
   // 3. níveis
   L.push("3) NÍVEIS IMPORTANTES");
+  // URPD do Bitcoin: a que preço as moedas foram compradas (BGeometrics, 1 vez por dia)
+  try {
+    const u = await J("urpd.json?t=" + Math.floor(Date.now() / 36e5)), pBtc = base === "BTC" ? preco : (await J(`${spot}/api/v3/ticker/price?symbol=BTCUSDT`)).price * 1;
+    const F = u.faixas.map(f => ({de: f[0], ate: f[1], btc: f[2]})), tot = F.reduce((a, f) => a + f.btc, 0); let luc = 0;
+    for (const f of F) luc += f.ate <= pBtc ? f.btc : f.de >= pBtc ? 0 : f.btc * (pBtc - f.de) / (f.ate - f.de);
+    const fx = f => `$${f.de.toLocaleString("pt-BR")}–${f.ate.toLocaleString("pt-BR")} (${Math.round(f.btc).toLocaleString("pt-BR")} BTC, ${pc(((f.de + f.ate) / 2 / pBtc - 1) * 100)})`;
+    const ab = F.filter(f => f.ate <= pBtc && f.ate >= pBtc * 0.75).sort((a, b) => b.btc - a.btc).slice(0, 3), ac = F.filter(f => f.de >= pBtc && f.de <= pBtc * 1.25).sort((a, b) => b.btc - a.btc).slice(0, 3);
+    L.push(`- URPD do Bitcoin (${u.data.split("-").reverse().join("/")}, preço de custo das moedas): ${(luc / tot * 100).toFixed(1).replace(".", ",")}% da oferta em lucro com BTC a $${Math.round(pBtc).toLocaleString("pt-BR")}`);
+    if (ab.length) L.push(`  Maiores concentrações de custo ABAIXO (suportes): ${ab.map(fx).join("; ")}`);
+    if (ac.length) L.push(`  Maiores concentrações de custo ACIMA (resistências: quem está no prejuízo tende a vender no zero a zero): ${ac.map(fx).join("; ")}`);
+  } catch (e) {}
   const vp = perfil(H1 && H1.slice(-24 * 30));
   if (vp) L.push(`- Perfil de volume (30 dias, 1h): POC ${P(vp.poc)} | topo da área de valor (VAH) ${P(vp.vah)} | fundo (VAL) ${P(vp.val)} — preço ${preco >= vp.vah ? "acima da área de valor" : preco <= vp.val ? "abaixo da área de valor" : "dentro da área de valor"}`);
   try {
