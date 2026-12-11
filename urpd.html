@@ -55,6 +55,10 @@ td.nome small{color:var(--sub);font-weight:400}
 .dica{position:absolute;pointer-events:none;background:#fff;border:1px solid #d1d4dc;border-radius:6px;padding:5px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;white-space:nowrap}
 @media (max-width:760px){ .top .status{display:none} h1{font-size:17px} .conteudo{padding:12px 8px 30px} }
 .grafico{height:440px}
+.resumo{background:#f0f3fa;border:1px solid #dfe4f0;border-radius:10px;padding:14px 18px;margin:12px 0 16px;font-size:14px;line-height:1.65;color:#131722}
+.resumo h3{margin:0 0 6px;font-size:15px}.resumo ul{margin:6px 0 0;padding-left:20px}.resumo li{margin:3px 0}
+.passos{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:14px 0}
+.passos div{background:#fff;border:1px solid #e0e3eb;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.55;color:#434651}.passos b.n{display:inline-block;width:20px;height:20px;border-radius:50%;background:#2962ff;color:#fff;text-align:center;line-height:20px;font-size:12px;margin-right:6px}
 .lado{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .legenda{display:flex;gap:16px;flex-wrap:wrap;color:var(--sub);font-size:12px;margin:6px 0 10px}
 .legenda i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
@@ -82,7 +86,8 @@ table.mini{min-width:0;font-size:12.5px}table.mini td{padding:5px 8px;font-size:
 </div>
 <div class="conteudo">
   <h1>URPD — a que preço os bitcoins foram comprados</h1>
-  <div class="sub">Distribuição do preço realizado (Realized Price Distribution): quantos BTC se moveram pela última vez em cada faixa de preço — o “preço de custo” de quem segura cada moeda. Grandes barras são preços onde muita gente comprou: costumam virar suporte (abaixo do preço) e resistência (acima).</div>
+  <div class="sub">Mostra <b>a que preço cada bitcoin foi comprado</b> (para ser exato, o preço da última vez que ele mudou de carteira). Serve para achar os preços onde tem muita gente “empatada”: esses preços costumam segurar quedas ou travar altas.</div>
+  <div class="resumo" id="resumo"></div>
   <div class="cards" id="cards"></div>
   <h2>Distribuição <small id="info"></small>
     <span class="abas" id="abas"><button data-v="0.5" class="on">Perto do preço (±50%)</button><button data-v="1">Até 2× o preço</button><button data-v="0">Tudo</button></span>
@@ -91,10 +96,14 @@ table.mini{min-width:0;font-size:12.5px}table.mini td{padding:5px 8px;font-size:
   <div class="grafico" id="graf"><canvas id="cv"></canvas><div class="dica" id="dica"></div></div>
   <h2>Maiores concentrações perto do preço <small>faixas de US$ 2.000 com mais BTC até 30% de distância</small></h2>
   <div class="tabela"><table class="mini" id="tab"></table></div>
-  <p class="nota"><b>Como ler:</b> cada barra é uma faixa de US$ 2.000; a altura é quantos BTC tiveram sua <b>última movimentação</b> nessa faixa (comprados, recebidos ou transferidos ali). Verde = abaixo do preço atual (<b>em lucro</b>); vermelho = acima (<b>em prejuízo</b>).
-    Barras grandes logo <b>abaixo</b> do preço tendem a segurar quedas (quem comprou ali defende o preço); barras grandes logo <b>acima</b> tendem a travar altas (quem está no prejuízo vende quando volta ao zero a zero). Um “vazio” entre barras significa pouca oferta: o preço costuma atravessar rápido.
-    Em “Mudança 7/30 dias”, barras para cima = BTC que <b>passaram</b> a ter custo naquela faixa (compras/movimentações recentes); para baixo = BTC que <b>saíram</b> dela (foram movidos de novo).
-    Fonte: BGeometrics (bitcoin-data.com), atualizada 1 vez por dia; preço atual da Binance. As faixas da BGeometrics são de US$ 2.000, um pouco mais largas que no gráfico deles.</p>
+  <h2>Como ler o gráfico</h2>
+  <div class="passos">
+    <div><b class="n">1</b><b>Cada barra = uma faixa de preço</b> (de US$ 2.000). Quanto mais alta, mais bitcoins foram comprados naquele preço.</div>
+    <div><b class="n">2</b><b>Verde = comprados mais barato</b> que o preço de hoje: esse pessoal está no lucro. <b>Vermelho = comprados mais caro</b>: estão no prejuízo.</div>
+    <div><b class="n">3</b><b>Barra verde alta logo abaixo do preço = piso.</b> Se o preço cair até ali, muita gente defende o preço que pagou e costuma comprar mais.</div>
+    <div><b class="n">4</b><b>Barra vermelha alta logo acima = teto.</b> Quem está no prejuízo há tempo costuma vender quando o preço volta ao que pagou (“sair no zero a zero”).</div>
+  </div>
+  <p class="nota">A primeira barra (US$ 0–2.000) é enorme porque inclui moedas muito antigas e perdidas (inclusive as do Satoshi). Ela não influencia o preço de hoje, por isso fica cortada no modo “Tudo”. As abas “Mudança 7/30 dias” mostram para onde as moedas estão se mudando (barra para cima = gente comprando ou movendo moedas naquele preço); elas aparecem quando houver histórico suficiente. Fonte: BGeometrics (bitcoin-data.com), atualizada 1 vez por dia; preço atual da Binance.</p>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -109,7 +118,8 @@ async function carregar(){
     U = u; preco = t && +t.price || null;
     if (!preco) { const f = U.fotos; preco = null; }
     $("status").textContent = "dados de " + U.data.split("-").reverse().join("/") + (preco ? " · BTC " + usd(preco) : "");
-    cartoes(); tabela(); desenhar();
+    resumo(); cartoes(); tabela(); desenhar();
+    const dias = (Date.parse(U.data) - Date.parse(U.fotos[0].data)) / 864e5; document.querySelectorAll("#abasDif button").forEach(b => b.style.display = +b.dataset.v <= dias ? "" : "none"); $("abasDif").style.display = dias >= 7 ? "" : "none";
   } catch (e) { $("status").textContent = "dados ainda não gerados (voltam em algumas horas)"; console.error(e); }
 }
 function fatias(){
@@ -127,11 +137,32 @@ function cartoes(){
   const card = (k, v, extra) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div>${extra || ""}</div>`;
   const pl = lucro / tot * 100;
   $("cards").innerHTML =
-    card("Oferta em lucro", pl.toFixed(1).replace(".", ",") + "%", `<div class="barra"><b style="width:${pl}%"></b></div><div class="linha"><span>em prejuízo</span><b class="down">${(100 - pl).toFixed(1).replace(".", ",")}% · ${btc(tot - lucro)}</b></div>`) +
-    card("Suporte de custo mais forte", ab ? usd(ab.de) + "–" + usd(ab.ate) : "—", ab ? `<div class="linha"><span>${btc(ab.btc)}</span><b class="up">${((ab.ate / preco - 1) * 100).toFixed(1).replace(".", ",")}% do preço</b></div>` : "") +
-    card("Resistência de custo mais forte", ac ? usd(ac.de) + "–" + usd(ac.ate) : "—", ac ? `<div class="linha"><span>${btc(ac.btc)}</span><b class="down">+${((ac.de / preco - 1) * 100).toFixed(1).replace(".", ",")}% do preço</b></div>` : "") +
-    card("Oferta perto do preço", btc(perto(0.9, 1.1)), `<div class="linha"><span>entre −10% e +10%</span><b>${(perto(0.9, 1.1) / tot * 100).toFixed(1).replace(".", ",")}% do total</b></div><div class="linha"><span>entre −5% e +5%</span><b>${btc(perto(0.95, 1.05))}</b></div>`);
+    card("BTC comprados mais barato (no lucro)", pl.toFixed(1).replace(".", ",") + "%", `<div class="barra"><b style="width:${pl}%"></b></div><div class="linha"><span>em prejuízo</span><b class="down">${(100 - pl).toFixed(1).replace(".", ",")}% · ${btc(tot - lucro)}</b></div>`) +
+    card("Maior piso abaixo (até −30%)", ab ? usd(ab.de) + "–" + usd(ab.ate) : "—", ab ? `<div class="linha"><span>${btc(ab.btc)}</span><b class="up">${pc(((ab.de + ab.ate) / 2 / preco - 1) * 100)} do preço</b></div>` : "") +
+    card("Maior teto acima (até +30%)", ac ? usd(ac.de) + "–" + usd(ac.ate) : "—", ac ? `<div class="linha"><span>${btc(ac.btc)}</span><b class="down">${pc(((ac.de + ac.ate) / 2 / preco - 1) * 100)} do preço</b></div>` : "") +
+    card("BTC comprados perto do preço atual", btc(perto(0.9, 1.1)), `<div class="linha"><span>entre −10% e +10%</span><b>${(perto(0.9, 1.1) / tot * 100).toFixed(1).replace(".", ",")}% do total</b></div><div class="linha"><span>entre −5% e +5%</span><b>${btc(perto(0.95, 1.05))}</b></div>`);
 }
+function resumo(){
+  const F = fatias(), tot = F.reduce((a, f) => a + f.btc, 0); let lucro = 0;
+  for (const f of F) lucro += f.ate <= preco ? f.btc : f.de >= preco ? 0 : f.btc * (preco - f.de) / (f.ate - f.de);
+  const pl = lucro / tot * 100, n = x => x.toFixed(0);
+  const forte = F.filter(f => f.de > 2000).map(f => f.btc).sort((a, b) => b - a)[Math.floor(F.length * 0.25)];
+  const abaixo = F.filter(f => f.ate <= preco && f.ate >= preco * 0.7 && f.btc >= forte).sort((a, b) => b.ate - a.ate)[0];
+  const acima = F.filter(f => f.de >= preco && f.de <= preco * 1.4 && f.btc >= forte).sort((a, b) => a.de - b.de)[0];
+  const mx = (a, b) => F.filter(f => f.de >= a && f.ate <= b).sort((x, y) => y.btc - x.btc)[0];
+  const fx = f => `${usd(f.de)}–${usd(f.ate)}`;
+  const humor = pl >= 85 ? "Quase todo mundo está no lucro — mercado confortável, mas costuma ser fase de euforia (mais gente com lucro para realizar)."
+    : pl >= 60 ? "A maioria está no lucro — situação normal de mercado saudável."
+    : pl >= 45 ? "O mercado está dividido: metade no lucro, metade no prejuízo — fase de indecisão."
+    : "<b>A maioria está no prejuízo</b> — isso costuma acontecer em fases de baixa/fundo. Muita gente comprou mais caro e vai querer vender quando o preço voltar ao que pagou.";
+  const L = [`Com o BTC a <b>${usd(preco)}</b>, <b>${n(pl)}%</b> dos bitcoins foram comprados mais barato (no lucro) e <b>${n(100 - pl)}%</b> mais caro (no prejuízo). ${humor}`];
+  if (abaixo) L.push(`<b>Piso mais próximo:</b> ${fx(abaixo)} (${btc(abaixo.btc)} comprados ali, ${pc(((abaixo.de + abaixo.ate) / 2 / preco - 1) * 100)} do preço). Se cair até lá, é onde deve aparecer compra.`);
+  else L.push("<b>Abaixo do preço há pouca concentração forte por perto</b> — se cair, não tem um “colchão” claro logo abaixo.");
+  if (acima) L.push(`<b>Teto mais próximo:</b> ${fx(acima)} (${btc(acima.btc)} comprados ali, ${pc(((acima.de + acima.ate) / 2 / preco - 1) * 100)} do preço). Se subir até lá, é onde deve aparecer venda de quem quer sair no zero a zero.`);
+  const big = mx(preco, preco * 2.5); if (big && big !== acima) L.push(`<b>Maior “parede” acima:</b> ${fx(big)} com ${btc(big.btc)} — a região mais difícil de passar numa recuperação.`);
+  $("resumo").innerHTML = "<h3>Leitura de hoje, em palavras simples</h3><ul>" + L.map(x => "<li>" + x + "</li>").join("") + "</ul>";
+}
+const pc = x => (x > 0 ? "+" : "−") + Math.abs(x).toFixed(1).replace(".", ",") + "%";
 function tabela(){
   const F = fatias(), tot = F.reduce((a, f) => a + f.btc, 0);
   const L = F.filter(f => f.ate > preco * 0.7 && f.de < preco * 1.3).sort((a, b) => b.btc - a.btc).slice(0, 10).sort((a, b) => b.de - a.de);
@@ -149,13 +180,14 @@ function desenhar(){
     : `<span><i style="background:#089981"></i>Abaixo do preço (em lucro)</span><span><i style="background:#f23645"></i>Acima do preço (em prejuízo)</span><span><i style="background:#131722"></i>Preço atual</span>`;
   const esq = 8, dir = 64, topo = 14, base = 26, w = W - esq - dir, h = H - topo - base;
   if (semHist) { g.fillStyle = "#787b86"; g.font = "14px -apple-system,Segoe UI,sans-serif"; g.fillText(`A comparação de ${dif} dias aparece quando houver ${dif} dias de histórico (a coleta diária começou em ${U.fotos[0].data.split("-").reverse().join("/")}).`, esq + 10, H / 2); $("info").textContent = ""; return; }
-  const vals = F.map(f => dif ? f.dif : f.btc), mx = Math.max(...vals.map(Math.abs)) * 1.08 || 1, zero = dif ? topo + h / 2 : topo + h;
+  const vals = F.map(f => dif ? f.dif : f.btc), sem0 = vals.filter((v, i) => F[i].de > 0), mx = Math.max(...(dif || !sem0.length ? vals : sem0).map(Math.abs)) * 1.08 || 1, zero = dif ? topo + h / 2 : topo + h;
   const xmin = F[0].de, xmax = F[F.length - 1].ate, x = p => esq + (p - xmin) / (xmax - xmin) * w, y = v => dif ? zero - v / mx * h / 2 : zero - v / mx * h;
   g.font = "11px -apple-system,Segoe UI,sans-serif";
   for (const k of (dif ? [-1, -0.5, 0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1])) { const v = k * mx / 1.08, Y = y(v); g.strokeStyle = k ? "#eef0f4" : "#c9ccd6"; g.beginPath(); g.moveTo(esq, Y); g.lineTo(esq + w, Y); g.stroke(); g.fillStyle = "#787b86"; g.fillText(btc(v).replace(" BTC", ""), esq + w + 6, Y + 4); }
   F.forEach(f => { const v = dif ? f.dif : f.btc, x0 = x(f.de) + 0.5, x1 = x(f.ate) - 0.5;
     g.fillStyle = dif ? (v >= 0 ? "rgba(8,153,129,.85)" : "rgba(242,54,69,.85)") : (f.ate <= preco ? "rgba(8,153,129,.8)" : f.de >= preco ? "rgba(242,54,69,.75)" : "rgba(120,123,134,.8)");
-    g.fillRect(x0, Math.min(y(v), zero), Math.max(1, x1 - x0), Math.abs(zero - y(v))); });
+    const yy = Math.max(topo, Math.min(y(v), zero)); g.fillRect(x0, yy, Math.max(1, x1 - x0), Math.abs(zero - Math.max(topo, y(v))));
+    if (!dif && y(v) < topo) { g.fillStyle = "#fff"; g.fillRect(x0 - 1, topo + 18, x1 - x0 + 2, 5); g.fillStyle = "#434651"; g.fillText(btc(v) + " (moedas antigas/perdidas)", x1 + 4, topo + 12); } });
   if (preco >= xmin && preco <= xmax) { const X = x(preco); g.strokeStyle = "#131722"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X, topo); g.lineTo(X, zero + (dif ? h / 2 : 0)); g.stroke(); g.setLineDash([]);
     g.fillStyle = "#131722"; const t = "BTC " + usd(preco), tw = g.measureText(t).width; g.fillRect(Math.min(X + 4, esq + w - tw - 10), topo, tw + 8, 17); g.fillStyle = "#fff"; g.fillText(t, Math.min(X + 8, esq + w - tw - 6), topo + 12); }
   g.fillStyle = "#787b86"; const passo = Math.max(1, Math.ceil(F.length / 10));
