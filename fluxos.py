@@ -111,6 +111,12 @@ def cex():
                     motivo = "fluxo de 24h acima de %d%% das reservas" % round(LIMITE_24H * 100)
                 if motivo:
                     instavel[nome] = motivo
+            # salto de 24h = leitura atual (ou a de ontem) incompleta; como 7 e 30 dias comparam com a mesma
+            # leitura atual, elas também ficam marcadas
+            if "d1" in instavel:
+                for k in ("d7", "d30"):
+                    if linha.get(k) is not None and k not in instavel:
+                        instavel[k] = "leitura atual incompleta (salto anormal em 24h)"
             if instavel:
                 linha["instavel"] = instavel
             # moedas principais (para o detalhe)

@@ -147,7 +147,7 @@ async function gerar(){
     ok(J(`${fapi}/futures/data/takerlongshortRatio?symbol=${s}&period=1h&limit=24`)), ok(J(`${spot}/api/v3/ticker/price?symbol=${s}`)),
     (s === "BTCUSDT" || s === "ETHUSDT") ? ok(new Promise((res, rej) => {
       const fim = () => window.FundoCalc.calcular(s).then(res, rej);
-      if (window.FundoCalc) fim(); else { const sc = document.createElement("script"); sc.src = "fundo-calc.js?v=2"; sc.onload = fim; sc.onerror = rej; document.head.append(sc); }
+      if (window.FundoCalc) fim(); else { const sc = document.createElement("script"); sc.src = "fundo-calc.js?v=3"; sc.onload = fim; sc.onerror = rej; document.head.append(sc); }
     })) : null
   ]);
   const H1 = h1 && kl(h1), H4 = h4 && kl(h4), D1 = d1 && kl(d1), W1 = w1 && kl(w1);
@@ -353,7 +353,10 @@ async function gerar(){
     let exMoeda = null;
     if (cx.length) {
       // soma das corretoras, sem as janelas marcadas como instáveis (leitura incompleta do DefiLlama)
-      const soma = k => { const j = k.split("_")[0]; let t = 0; const fora = []; for (const c of cx) { if (c.instavel && c.instavel[j]) { fora.push(c.nome); continue; } t += c[k] || 0; } return [t, fora]; };
+      // corretora com leitura de 24h instável = leitura atual incompleta: fica fora de todas as janelas (24h, 7 e 30 dias usam a mesma leitura atual)
+      const foraJ = (c, j) => !!(c.instavel && (c.instavel[j] || c.instavel.d1));
+      const soma = k => { const j = k.split("_")[0]; let t = 0; const fora = []; for (const c of cx) { if (foraJ(c, j)) { fora.push(c.nome); continue; } t += c[k] || 0; } return [t, fora]; };
+      const foraAtual = cx.filter(c => c.instavel && c.instavel.d1).map(c => c.nome);
       const qtd = (q, m) => (q > 0 ? "+" : q < 0 ? "−" : "") + Math.abs(q).toLocaleString("pt-BR", {maximumFractionDigits: 0}) + " " + m;
       const porMoeda = cx.some(c => c.d7_btc_q != null);
       for (const j of ["d7", "d1"]) {
@@ -364,8 +367,10 @@ async function gerar(){
           txt += `BTC ${qtd(bq, "BTC")} (${us(bu, true)}) · ETH ${qtd(eq, "ETH")} (${us(eu, true)}) · `;
           if (j === "d7") exMoeda = s === "ETHUSDT" ? eq : bq;
         } else if (j === "d7") exMoeda = mo;
-        L.push(txt + `todas as moedas ${us(mo, true)} · stablecoins ${us(st, true)}` + (fora.length ? ` [sem ${fora.join(", ")}: dado instável]` : ""));
+        const foraOutros = fora.filter(n => !foraAtual.includes(n));
+        L.push(txt + `todas as moedas ${us(mo, true)} · stablecoins ${us(st, true)}` + (foraOutros.length ? ` [sem ${foraOutros.join(", ")}: dado instável nesta janela]` : ""));
       }
+      if (foraAtual.length) L.push(`  ⚠️ ${foraAtual.join(", ")} ${foraAtual.length > 1 ? "ficaram" : "ficou"} fora da leitura atual (dado incompleto na fonte) — os números acima estão sem ${foraAtual.length > 1 ? "elas" : "ela"}. Puxe outro relatório mais tarde para ficar mais preciso.`);
       L.push("  Leitura: moeda ENTRANDO na corretora = mais oferta para venda; SAINDO = gente guardando. Stablecoin entrando = dinheiro para comprar.");
     }
     // demanda aparente do Bitcoin (estilo CryptoQuant): moedas novas − variação do estoque parado há 1 ano+

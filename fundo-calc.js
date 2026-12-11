@@ -141,11 +141,15 @@ async function calcular(s){
   // 10. Corretoras
   { const nome = "Moedas saindo das corretoras", porque = "Saída líquida de moedas (BTC, ETH…) das corretoras = gente tirando para guardar (acumulação), menos oferta disponível para venda. Stablecoins ficam de fora: dólar digital entrando é dinheiro para comprar, sinal positivo.";
     // só a parte de moedas (d7_mo); arquivos antigos sem essa divisão caem no total
-    const cx = !erro(flx) && flx.cex ? flx.cex.filter(c => (c.d7_mo ?? c.d7) != null) : [];
+    // corretora com leitura atual incompleta (24h instável) fica fora: senão uma leitura parcial vira "saída" falsa de bilhões
+    const todas = !erro(flx) && flx.cex ? flx.cex.filter(c => (c.d7_mo ?? c.d7) != null) : [];
+    const foraAtual = todas.filter(c => c.instavel && c.instavel.d1).map(c => c.nome);
+    const cx = todas.filter(c => !(c.instavel && (c.instavel.d1 || c.instavel.d7)));
     if (!cx.length) falta(nome, porque, erro(flx) ? flx : null);
     else { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7), 0), s1 = cx.reduce((a, c) => a + (c.d1_mo ?? c.d1 ?? 0), 0);
       const st7 = cx.reduce((a, c) => a + (c.d7_st || 0), 0), temDiv = cx.some(c => c.d7_mo != null);
-      add({nome, valor: usd(s7) + " em 7 dias", detalhe: cx.length + " maiores corretoras, " + (temDiv ? "só moedas · stablecoins à parte: " + usd(st7) : "todas as moedas") + " · 24h: " + usd(s1),
+      add({nome, valor: usd(s7) + " em 7 dias", detalhe: cx.length + " maiores corretoras, " + (temDiv ? "só moedas · stablecoins à parte: " + usd(st7) : "todas as moedas") + " · 24h: " + usd(s1)
+             + (foraAtual.length ? " · ⚠️ " + foraAtual.join(", ") + (foraAtual.length > 1 ? " ficaram" : " ficou") + " fora da leitura atual (puxe outro relatório mais tarde)" : ""),
            regra: "✅ saída de moedas em 7 dias · ⚠️ saída só nas últimas 24h", st: s7 < 0 ? 2 : s1 < 0 ? 1 : 0, porque}); } }
 
   // 11. Hash Ribbons (mineradores do BTC)

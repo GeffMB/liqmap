@@ -366,7 +366,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 18, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 19, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -384,7 +384,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 18, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 19, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -744,8 +744,8 @@ async function calcFundo(m, comp = {}){
   if (sr.length >= 8) { const d = (sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100; add("Stablecoins crescendo", pcB(d, 2) + " em 7 dias", d > 0.5 ? 2 : d > 0 ? 1 : 0); }
   else add("Stablecoins crescendo", "sem dado", -1);
   // 10 corretoras (só moedas)
-  const cx = flx && flx.cex ? flx.cex : [];
-  if (cx.length) { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7 ?? 0), 0), s1 = cx.reduce((a, c) => a + (c.d1_mo ?? c.d1 ?? 0), 0); add("Moedas saindo das corretoras", usB(s7, true) + " em 7 dias", s7 < 0 ? 2 : s1 < 0 ? 1 : 0); }
+  const cx = flx && flx.cex ? cexOk(flx.cex) : [], foraCx = flx && flx.cex ? cexFora(flx.cex) : [];
+  if (cx.length) { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7 ?? 0), 0), s1 = cx.reduce((a, c) => a + (c.d1_mo ?? c.d1 ?? 0), 0); add("Moedas saindo das corretoras", usB(s7, true) + " em 7 dias" + (foraCx.length ? " (sem " + foraCx.join(", ") + ": fora da leitura atual)" : ""), s7 < 0 ? 2 : s1 < 0 ? 1 : 0); }
   else add("Moedas saindo das corretoras", "sem dado", -1);
   // 11 Hash Ribbons (mineradores do BTC; vale também para o ETH)
   const hr = hs ? hashRibbonsB(hs) : null;
@@ -955,8 +955,9 @@ async function textoRelatorio(m, dados, bot, extra = null){
     const sr = flx.stables ? flx.stables.serie : []; if (sr.length >= 31) { const b0 = sr[sr.length - 1][1], an = n => sr[sr.length - 1 - n][1];
       L.push(`- Stablecoins (oferta ${usB(b0)}): 24h ${usB(b0 - an(1), true)} · 7 dias ${usB(b0 - an(7), true)} (${pcB((b0 / an(7) - 1) * 100, 2)}) · 30 dias ${pcB((b0 / an(30) - 1) * 100, 1)}`); }
     else if (sr.length >= 8) L.push(`- Stablecoins: ${pcB((sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100, 2)} em 7 dias`);
-    const cx = flx.cex || []; if (cx.length) { const k7 = M.cx ? "d7_" + M.cx : "d7_mo"; const s7 = cx.reduce((a, c) => a + (c[k7] ?? 0), 0);
-      L.push(`- Corretoras (7 dias, ${M.cx ? "só " + m : "todas as moedas"}): ${usB(s7, true)} ${s7 < 0 ? "(saindo: acumulação)" : "(entrando: possível venda)"}`); }
+    const cx = cexOk(flx.cex || []), foraCx = cexFora(flx.cex || []); if (cx.length) { const k7 = M.cx ? "d7_" + M.cx : "d7_mo"; const s7 = cx.reduce((a, c) => a + (c[k7] ?? 0), 0);
+      L.push(`- Corretoras (7 dias, ${M.cx ? "só " + m : "todas as moedas"}): ${usB(s7, true)} ${s7 < 0 ? "(saindo: acumulação)" : "(entrando: possível venda)"}`);
+      if (foraCx.length) L.push(`  ⚠️ ${foraCx.join(", ")} ${foraCx.length > 1 ? "ficaram" : "ficou"} fora da leitura atual (dado incompleto na fonte). Puxe outro relatório mais tarde para ficar mais preciso.`); }
     const ld = await linhaDemanda(); if (ld) L.push(ld);
     L.push("");
   }
@@ -1388,7 +1389,7 @@ async function textoSemana(bot, bu, agoraS){
     const lim = new Date((agoraS - 7 * 86400) * 1000).toISOString().slice(0, 10);
     for (const [k, nome] of [["etfBtc", "BTC"], ["etfEth", "ETH"]]) { const e = (fl[k] && fl[k].dias || []).filter(d => d.total != null && d.data > lim); if (e.length) L.push(`ETFs ${nome} na semana: ${usB(e.reduce((a, d) => a + d.total, 0) * 1e6, true)} (${e.length} pregões)`); }
     const sr = fl.stables ? fl.stables.serie : []; if (sr.length >= 8) L.push(`Stablecoins: ${pcB((sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100, 2)} na semana`);
-    const cx = fl.cex || []; if (cx.length) { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7 ?? 0), 0); L.push(`Corretoras (moedas): ${usB(s7, true)} ${s7 < 0 ? "saindo — acumulação" : "entrando — possível venda"}`); }
+    const cx = cexOk(fl.cex || []), foraCx = cexFora(fl.cex || []); if (cx.length) { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7 ?? 0), 0); L.push(`Corretoras (moedas): ${usB(s7, true)} ${s7 < 0 ? "saindo — acumulação" : "entrando — possível venda"}` + (foraCx.length ? ` (sem ${foraCx.join(", ")}: fora da leitura atual)` : "")); }
   }
   const ld = await linhaDemanda(); if (ld) L.push(ld.replace(/^- /, ""));
   const fg = await fng; if (fg && fg.data && fg.data[7]) L.push(`Medo e Ganância: ${fg.data[0].value} (há 7 dias: ${fg.data[7].value})`);
@@ -1949,6 +1950,10 @@ async function chaveConferir(token){
 // Open interest por corretora e por período, em MOEDAS (dólar ÷ preço da hora), para a variação do preço não distorcer.
 // oiA: /open-interest-history da Coinalyze (5 min, em dólar) de várias corretoras; px: velas de 5 min [{t, c}];
 // hl: leituras de 5 em 5 min da Hyperliquid guardadas pelo alerta ([t, oi em moedas], até ~66 min).
+// corretoras cuja leitura atual veio incompleta (24h ou 7 dias marcados instáveis no fluxos.json) ficam fora das somas
+function cexFora(cx) { return cx.filter(c => c.instavel && c.instavel.d1).map(c => c.nome); }
+function cexOk(cx) { return cx.filter(c => !(c.instavel && (c.instavel.d1 || c.instavel.d7))); }
+
 function linhasOIcorretoras(oiA, mk, px, hl, m){
   if (!oiA || !oiA.length || !px || !px.length) return [];
   const nome = x => x.ex.replace(/ ?(futures|perpetual)/i, "");

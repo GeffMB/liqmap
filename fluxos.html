@@ -166,7 +166,7 @@ function desenharTudo(){
   }
   if (D.cex && D.cex.length) {
     // somas ignoram as janelas marcadas como instáveis (leitura incompleta do DefiLlama)
-    const ok = (x, k) => !(x.instavel && x.instavel[k]);
+    const ok = (x, k) => !(x.instavel && (x.instavel[k] || x.instavel.d1)); // 24h instável = leitura atual incompleta: fora de todas as janelas
     const tot = k => D.cex.reduce((a, x) => a + (ok(x, k.split("_")[0]) ? (x[k] || 0) : 0), 0);
     const fora = [...new Set(D.cex.filter(x => x.instavel).map(x => x.nome))];
     const temSplit = D.cex.some(x => x.d7_mo != null);
