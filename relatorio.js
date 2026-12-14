@@ -411,6 +411,17 @@ async function gerar(){
   L.push("9) AGENDA (EUA, horário de Brasília)");
   L.push("Alto impacto, próximos 10 dias:");
   L.push(altos.length ? altos.map(fmtEv).join("\n") : (evs.length ? "- nenhum nos próximos 10 dias" : "- agenda indisponível (eventos.json não carregou)"));
+  // quanto o preço já andou antes do próximo evento de alto impacto (o mercado costuma precificar antes)
+  { const ev = altos[0], H = H1 || [];
+    const em = hrs => { const alvo = agora - hrs * 36e5; for (let i = H.length - 1; i >= 0; i--) if (H[i].t <= alvo) return H[i].c; return null; };
+    const a3 = em(72), a7 = em(168);
+    if (ev && preco && a3) {
+      const v3 = (preco / a3 - 1) * 100, v7 = a7 ? (preco / a7 - 1) * 100 : null, sv = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1).replace(".", ",") + "%";
+      const leitura = Math.abs(v3) >= 5 ? `movimento forte de ${v3 > 0 ? "alta" : "queda"} antes do evento: parte da notícia pode já estar no preço (risco de "${v3 > 0 ? "vender" : "comprar"} a notícia" — um resultado só em linha tende a ter reação contrária)`
+        : Math.abs(v3) >= 2 ? `movimento moderado de ${v3 > 0 ? "alta" : "queda"} antes do evento: parte pode já estar no preço`
+        : "preço quase parado antes do evento: a reação tende a acontecer no próprio evento";
+      L.push(`Antes do próximo evento de alto impacto (${dataCurta(ev.t)}, ${ev.titulo}): preço variou ${sv(v3)} em 3 dias` + (v7 != null ? ` e ${sv(v7)} em 7 dias` : "") + ` → ${leitura}.`);
+    } }
   if (medios.length) { L.push("Médio impacto, próximos 10 dias:"); L.push(medios.map(fmtEv).join("\n")); }
   // a próxima decisão do Fed aparece sempre, mesmo fora da janela
   const fomc = evs.find(e => e.orig === "FOMC Statement");

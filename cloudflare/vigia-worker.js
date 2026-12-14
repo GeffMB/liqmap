@@ -366,7 +366,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 19, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 20, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -384,7 +384,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 19, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 20, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -968,6 +968,14 @@ async function textoRelatorio(m, dados, bot, extra = null){
     const fmtE = e => `- ${dataBRT(e.t)}: ${e.titulo}` + (e.previsao ? ` (previsão ${e.previsao}${e.anterior ? ", anterior " + e.anterior : ""})` : "");
     const al = evs.filter(e => e.impacto === "High").slice(0, 8), md = evs.filter(e => e.impacto === "Medium").slice(0, 8);
     L.push("9) AGENDA (EUA, horário de Brasília, 10 dias)", "Alto impacto:", ...(al.length ? al.map(fmtE) : ["- nada de alto impacto"]));
+    // quanto o preço já andou antes do próximo evento de alto impacto (o mercado costuma precificar antes)
+    if (al[0] && h1 && h1.length) { const H = h1, pa = H[H.length - 1].c, agoraMs = Date.now();
+      const em = hrs => { const alvo = agoraMs - hrs * 36e5; for (let i = H.length - 1; i >= 0; i--) if (H[i].t <= alvo) return H[i].c; return null; };
+      const a3 = em(72), a7 = em(168);
+      if (a3) { const v3 = (pa / a3 - 1) * 100, v7 = a7 ? (pa / a7 - 1) * 100 : null, sv = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1).replace(".", ",") + "%";
+        const leitura = Math.abs(v3) >= 5 ? `movimento forte de ${v3 > 0 ? "alta" : "queda"} antes do evento: parte da notícia pode já estar no preço (risco de "${v3 > 0 ? "vender" : "comprar"} a notícia")`
+          : Math.abs(v3) >= 2 ? `movimento moderado de ${v3 > 0 ? "alta" : "queda"} antes do evento: parte pode já estar no preço` : "preço quase parado antes do evento: a reação tende a acontecer no próprio evento";
+        L.push(`Antes do próximo evento (${dataBRT(al[0].t)}, ${al[0].titulo}): preço ${sv(v3)} em 3 dias` + (v7 != null ? ` e ${sv(v7)} em 7 dias` : "") + ` → ${leitura}.`); } }
     if (md.length) L.push("Médio impacto:", ...md.map(fmtE));
     L.push(""); } catch (e) {}
   L.push("Estimativas e indicadores técnicos; não é recomendação de investimento.");
