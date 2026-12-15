@@ -207,8 +207,9 @@ async function livro(simb, preco){
   const meio = (bids[0][0] + asks[0][0]) / 2, ate = (lista, pct) => lista.filter(([p]) => Math.abs(p / meio - 1) * 100 <= pct).reduce((a, [, u]) => a + u, 0);
   const faixas = [1, 2, 5].map(pct => ({pct, compra: ate(bids, pct), venda: ate(asks, pct)}));
   // paredes: agrupa em faixas de 0,25% do preço e pega as maiores de cada lado (até 5%)
-  const passo = meio * 0.0025, junta = lista => { const m = new Map(); for (const [p, u] of lista) { if (Math.abs(p / meio - 1) > 0.05) continue; const k = Math.round(p / passo); m.set(k, (m.get(k) || 0) + u); }
-    return [...m.entries()].map(([k, u]) => ({p: k * passo, u})).sort((a, b) => b.u - a.u).slice(0, 3); };
+  // o preço mostrado é a média (pelo tamanho) das ordens da faixa, então compra fica abaixo e venda acima do preço
+  const passo = meio * 0.0025, junta = lista => { const m = new Map(); for (const [p, u] of lista) { if (Math.abs(p / meio - 1) > 0.05) continue; const k = Math.floor(p / passo), x = m.get(k) || {u: 0, pu: 0}; x.u += u; x.pu += p * u; m.set(k, x); }
+    return [...m.values()].map(x => ({p: x.pu / x.u, u: x.u})).sort((a, b) => b.u - a.u).slice(0, 3); };
   return {fonte: "Binance à vista", faixas, paredesC: junta(bids), paredesV: junta(asks), meio};
 }
 async function ordensHL(base){
@@ -346,7 +347,9 @@ function montar(D){
   if (D.liqLocal) L.push(`- Liquidações reais registradas pelo LiqMap em 24h (parcial, só com o site aberto): longs ${us(D.liqLocal.l)} · shorts ${us(D.liqLocal.s)}`);
   const SH1 = D.SH1, SD1 = D.SD1, SH4 = D.SH4;
   if (H1 && SH1) {
-    const dir = (f, sp) => f < 0 && sp < 0 ? "saída alinhada (os dois vendendo)" : f > 0 && sp > 0 ? "entrada alinhada (os dois comprando)" : f < 0 && sp > 0 ? "SPOT ABSORVENDO (futuros vendem, à vista compra → acumulação real)" : "FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)";
+    const dir = (f, sp) => Math.abs(sp) < Math.abs(f) * 0.05 ? (f < 0 ? "futuros vendendo, à vista praticamente parado" : "futuros comprando, à vista praticamente parado")
+      : Math.abs(f) < Math.abs(sp) * 0.05 ? (sp < 0 ? "à vista vendendo, futuros praticamente parados" : "à vista comprando, futuros praticamente parados")
+      : f < 0 && sp < 0 ? "saída alinhada (os dois vendendo)" : f > 0 && sp > 0 ? "entrada alinhada (os dois comprando)" : f < 0 && sp > 0 ? "SPOT ABSORVENDO (futuros vendem, à vista compra → acumulação real)" : "FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)";
     const per = [["1h", saldo(H1, 1), saldo(SH1, 1)], ["4h", saldo(H1, 4), saldo(SH1, 4)], ["24h", saldo(H1, 24), saldo(SH1, 24)], ["7 dias", saldo(H1, 168), saldo(SH1, 168)]];
     if (D1 && SD1 && D1.length >= 30 && SD1.length >= 30) per.push(["30 dias", saldo(D1, 30), saldo(SD1, 30)]);
     L.push("- Spot × futuros (saldo comprador − vendedor a mercado na Binance):");
