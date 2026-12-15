@@ -57,6 +57,8 @@ button,select,input{font:inherit;color:inherit}
 #dicaLiq .dl-p{color:#787b86;font-size:11px}
 #dicaLiq .s{color:#e65100}#dicaLiq .l{color:#1565c0}
 #chart{position:absolute;inset:0;z-index:1}
+#bAutoEsc{position:absolute;right:8px;bottom:34px;z-index:6;display:none;width:26px;height:22px;border:1px solid var(--line);border-radius:5px;background:#fff;color:#2962ff;font:700 12px/1 -apple-system,Segoe UI,sans-serif;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+#bAutoEsc:hover{background:#2962ff;color:#fff}
 .painel{position:relative;flex:0 0 120px;border-top:1px solid var(--line)}
 .painel .c{position:absolute;inset:0}
 .rot{position:absolute;left:12px;top:4px;z-index:2;pointer-events:none;font-size:12px;text-shadow:0 0 3px var(--bg)}
@@ -211,6 +213,7 @@ button,select,input{font:inherit;color:inherit}
       <div id="chart"></div>
       <canvas id="des"></canvas>
       <div class="aviso" id="aviso"></div>
+      <button id="bAutoEsc" title="Escala de preço livre (arrastada à mão). Clique para voltar a ajustar sozinha ao preço.">A</button>
       <div class="selbar" id="selbar"><span id="selNome"></span><input id="selPreco" type="text" inputmode="decimal" autocomplete="off" title="Digite o preço exato e tecle Enter" style="width:100px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;font:inherit;font-variant-numeric:tabular-nums;display:none"><button id="selNota" title="Escrever o motivo deste desenho">✏️ Nota</button><button id="selAlerta" title="Avisar quando o preço cruzar este desenho">🔔 Alerta</button><button id="selApagar" title="Apagar desenho (Delete)">🗑 Apagar</button><button id="selFechar" title="Tirar seleção (Esc)">✕</button></div>
       <div class="legenda" id="legenda"></div>
       <div class="deriv" id="deriv"></div>
@@ -2454,6 +2457,25 @@ principal.addEventListener("pointerdown", ev => {
   const d = desenhos[h.i];
   arrasto = {d, alca: h.alca, inicio: pontoDe(ev, true), orig: d.pts.map(q => ({...q})), mexeu: false};
 }, true);
+// arrastar o gráfico para cima/baixo com o mouse (como na TradingView): a escala de preço fica livre durante o
+// arrasto; se o movimento foi só para os lados, ela volta a ser automática. Botão "A" volta ao automático.
+let panV = null;
+principal.addEventListener("pointerdown", ev => {
+  if (ev.pointerType !== "mouse" || ev.button !== 0 || ferramenta !== "cursor" || travado || arrasto || !chart || ev.target.closest(".selbar,button")) return;
+  const r = $("chart").getBoundingClientRect(), pane = chart.paneSize();
+  if (ev.clientX - r.left > pane.width || ev.clientY - r.top > pane.height) return;   // escala de preço / de tempo: deixa como está
+  const ps = chart.priceScale("right"), auto = ps.options().autoScale;
+  panV = {y: ev.clientY, auto};
+  if (auto) ps.applyOptions({autoScale: false});
+}, true);
+window.addEventListener("pointerup", ev => {
+  if (!panV) return;
+  if (panV.auto && Math.abs(ev.clientY - panV.y) < 10) chart.priceScale("right").applyOptions({autoScale: true});
+  panV = null; mostrarAutoEsc();
+});
+function mostrarAutoEsc(){ try { $("bAutoEsc").style.display = chart && !chart.priceScale("right").options().autoScale ? "block" : "none"; } catch (e) {} }
+$("bAutoEsc").addEventListener("click", () => { chart.priceScale("right").applyOptions({autoScale: true}); mostrarAutoEsc(); });
+setInterval(mostrarAutoEsc, 700);   // também reflete o duplo clique na escala e o arrasto na própria escala
 for (const tipo of ["mousedown", "touchstart"]) principal.addEventListener(tipo, ev => {
   if (bloqueando) { ev.stopPropagation(); if (tipo === "touchstart") ev.preventDefault(); }
 }, {capture: true, passive: false});
