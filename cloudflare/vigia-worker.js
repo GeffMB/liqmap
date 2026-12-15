@@ -98,14 +98,43 @@ async function conferirTokenGH(env){
 // (a seção fica com "—"), guardando espaço para o envio da resposta no Telegram.
 const fetchOriginal = globalThis.fetch;
 let ORC = null;
-// dados que mudam devagar ficam guardados na memória do Worker entre uma mensagem e outra (não gastam consulta)
-const GUARDA = new Map();
+// Dados que mudam devagar ficam guardados entre uma mensagem e outra (não gastam consulta): na memória do Worker
+// e, para quando o Cloudflare reinicia o Worker (memória vazia), num Gist só do bot (liqmap-bot-guarda.json):
+// 1 consulta lê tudo de volta no lugar de ~15.
+const GUARDA = new Map(), ARQ_GUARDA = "liqmap-bot-guarda.json";
+let GID_GUARDA = null, GUARDA_LIDA = false, GUARDA_NOVO = false;
 function tempoGuarda(u){
-  if (/geffmb\.github\.io|raw\.githubusercontent\.com/.test(u)) return 10 * 60e3;
-  if (/coinmetrics|mempool\.space|blockchain\.info|alternative\.me/.test(u)) return 60 * 60e3;
-  if (/kraken\.com.*interval=(10080|21600)|bar=1(Wutc|Mutc)|interval=1[wM]&/.test(u)) return 60 * 60e3;
+  if (/geffmb\.github\.io\/liqmap\/fluxos/.test(u)) return 20 * 60e3;
+  if (/geffmb\.github\.io|raw\.githubusercontent\.com/.test(u)) return 3 * 36e5;
+  if (/coinmetrics|mempool\.space|blockchain\.info/.test(u)) return 6 * 36e5;
+  if (/alternative\.me/.test(u)) return 2 * 36e5;
+  if (/bar=1Mutc/.test(u)) return 12 * 36e5;
+  if (/kraken\.com.*interval=(10080|21600)|bar=1Wutc|interval=1[wM]&/.test(u)) return 30 * 60e3;
   if (/kraken\.com.*interval=1440|bar=1Dutc|interval=1d&/.test(u)) return 10 * 60e3;
+  if (/coinalyze\.net\/v1\/(exchanges|future-markets)/.test(u)) return 0;   // a lista de contratos fica em MEMO_CZ
   return 0;
+}
+async function lerGuarda(env){
+  if (GUARDA_LIDA || !GID_GUARDA) { GUARDA_LIDA = true; return; }
+  GUARDA_LIDA = true;
+  try { const g = await gh(env, "/gists/" + GID_GUARDA), f = g.files && g.files[ARQ_GUARDA];
+    if (!f || f.truncated) return;
+    const d = JSON.parse(f.content), ag = Date.now();
+    for (const [k, v] of Object.entries(d.itens || {})) if (v.ate > ag && !GUARDA.has(k)) GUARDA.set(k, v);
+    if (d.cz && d.cz.m && ag - d.cz.t < 12 * 36e5 && !MEMO_CZ.m) { MEMO_CZ.t = d.cz.t; MEMO_CZ.m = d.cz.m; }
+  } catch (e) { console.log("guarda: leitura", e.message); }
+}
+async function salvarGuarda(env){
+  if (!GUARDA_NOVO || (!GID_GUARDA && env.GIST_ID)) return;   // com GIST_ID fixo a lista de Gists não é lida: não cria outro
+  const ag = Date.now(), itens = {}; let tam = 0;
+  for (const [k, v] of [...GUARDA.entries()].sort((a, b) => a[1].corpo.length - b[1].corpo.length)) {
+    if (v.ate <= ag || tam + v.corpo.length > 850e3) continue; itens[k] = v; tam += v.corpo.length; }
+  const files = {[ARQ_GUARDA]: {content: JSON.stringify({salvo: ag, itens, cz: MEMO_CZ.m ? MEMO_CZ : null})}};
+  try {
+    if (GID_GUARDA) await gh(env, "/gists/" + GID_GUARDA, {method: "PATCH", body: {files}});
+    else { const g = await gh(env, "/gists", {method: "POST", body: {description: "LiqMap bot: dados guardados (pode apagar; o bot recria)", public: false, files}}); GID_GUARDA = g.id; }
+    GUARDA_NOVO = false;
+  } catch (e) { console.log("guarda: gravação", e.message); }
 }
 function fetchOrc(url, op){
   let u = String(url instanceof Request ? url.url : url);
@@ -116,11 +145,11 @@ function fetchOrc(url, op){
   if (k && ORC.memo.has(k)) return ORC.memo.get(k).then(r => r.clone());
   const ttl = k && metodo === "GET" ? tempoGuarda(u) : 0, g = ttl && GUARDA.get(k);
   if (g && g.ate > Date.now()) { const pr = Promise.resolve(new Response(g.corpo, {status: 200, headers: {"content-type": g.tipo}})); ORC.memo.set(k, pr); return pr.then(r => r.clone()); }
-  if (!tg && ORC.n >= ORC.max) { ORC.pulados++; return Promise.resolve(new Response("{}", {status: 503, statusText: "limite de consultas do Cloudflare"})); }
+  if (!tg && !ORC.livre && ORC.n >= ORC.max) { ORC.pulados++; return Promise.resolve(new Response("{}", {status: 503, statusText: "limite de consultas do Cloudflare"})); }
   ORC.n++;
   const p = fetchOriginal(url, op);
   if (k) { ORC.memo.set(k, p); p.catch(() => ORC && ORC.memo.delete(k));
-    if (ttl) p.then(async r => { if (r.ok) { if (GUARDA.size > 60) GUARDA.clear(); GUARDA.set(k, {ate: Date.now() + ttl, corpo: await r.clone().text(), tipo: r.headers.get("content-type") || "application/json"}); } }).catch(() => {});
+    if (ttl) p.then(async r => { if (r.ok) { if (GUARDA.size > 60) GUARDA.clear(); GUARDA.set(k, {ate: Date.now() + ttl, corpo: await r.clone().text(), tipo: r.headers.get("content-type") || "application/json"}); GUARDA_NOVO = true; } }).catch(() => {});
     return p.then(r => r.clone()); }
   return p;
 }
@@ -152,7 +181,9 @@ async function viaBinance(url, op, u){
 async function spotAlternativo(U){
   const p = U.pathname, sym = U.searchParams.get("symbol") || "", base = sym.replace(/USDT$/, ""), okx = base + "-USDT";
   const J = async x => { const r = await fetchOrc(x); if (!r.ok) throw new Error(r.status); return r.json(); };
-  if (p.endsWith("/ticker/price")) { const j = await J(`https://www.okx.com/api/v5/market/ticker?instId=${okx}`); return {symbol: sym, price: j.data[0].last}; }
+  if (p.endsWith("/ticker/price")) {   // último preço = fechamento da vela semanal em andamento da Kraken (já buscada para as médias)
+    try { const j = await J(`https://api.kraken.com/0/public/OHLC?pair=${base === "BTC" ? "XBT" : base}USD&interval=10080`); if (!(j.error && j.error.length)) { const k = Object.entries(j.result).find(([n]) => n !== "last")[1]; return {symbol: sym, price: k[k.length - 1][4]}; } } catch (e) {}
+    const j = await J(`https://www.okx.com/api/v5/market/ticker?instId=${okx}`); return {symbol: sym, price: j.data[0].last}; }
   if (p.endsWith("/depth")) { const d = (await J(`https://www.okx.com/api/v5/market/books-full?instId=${okx}&sz=5000`)).data[0]; return {bids: d.bids.map(x => [x[0], x[1]]), asks: d.asks.map(x => [x[0], x[1]])}; }
   if (!p.endsWith("/klines")) return null;
   const iv = U.searchParams.get("interval"), lim = +(U.searchParams.get("limit") || 500);
@@ -174,7 +205,7 @@ async function spotAlternativo(U){
     }
     return k.map(x => [x[0] * 1000, x[1], x[2], x[3], x[4], x[6], x[0] * 1000 + dur - 1, String(+x[6] * +x[5]), x[7], null, null, "0"]); };
   // OKX entrega até 300 velas; quando o pedido é maior (semanal, 1h longo), a Kraken (até 720) vem primeiro
-  const ordem = lim > 300 ? [krK, okxK] : [okxK, krK];
+  const ordem = lim > 300 || iv === "1w" ? [krK, okxK] : [okxK, krK];
   for (const f of ordem) { try { const v = await f(); if (v && v.length) return v.slice(-lim); } catch (e) {} }
   return null;
 }
@@ -204,11 +235,14 @@ export default {
       // mensagens do Telegram: confere o segredo, responde 200 na hora e processa em segundo plano
       let upd; try { upd = await req.json(); } catch (e) { return new Response("ok"); }
       const seg = req.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
-      ORC = {n: 1, max: 46, memo: new Map(), pulados: 0};   // 1 = esta própria mensagem não conta, mas fica margem
+      ORC = {n: 1, max: 45, memo: new Map(), pulados: 0};   // 1 = esta própria mensagem não conta, mas fica margem
       const job = (async () => {
         const b = await base(env);
         if (!TG || seg !== await segredoTG(TG.token)) return;
+        const pesado = /relat|fundo/i.test(String((upd.message && upd.message.text) || (upd.callback_query && upd.callback_query.data) || ""));
+        if (pesado) await lerGuarda(env);
         await atenderTelegram(env, upd, b);
+        if (pesado && ORC) { ORC.livre = true; await salvarGuarda(env); ORC.livre = false; }   // 1 consulta reservada para guardar
         if (ORC) console.log("bot: consultas", ORC.n, "puladas pelo limite", ORC.pulados);
       })().catch(async e => { console.log("bot", e.message); try { if (TG) await enviar("⚠️ Não consegui responder agora (" + e.message + "). Tente de novo em 1 minuto."); } catch (x) {} });
       // a análise por IA pode passar dos 30 s do segundo plano: nesse caso o Telegram espera a resposta
@@ -247,12 +281,15 @@ async function gh(env, caminho, op = {}) {
   return r.json();
 }
 
+let GID_MEMO = null;
 async function acharGist(env) {
   if (env.GIST_ID) return env.GIST_ID;
+  if (GID_MEMO) return GID_MEMO;
   for (let pg = 1; pg <= 5; pg++) {
     const lista = await gh(env, "/gists?per_page=100&page=" + pg);
     const g = lista.find(x => x.files && x.files[ARQ_SYNC]);
-    if (g) return g.id;
+    const gc = lista.find(x => x.files && x.files[ARQ_GUARDA]); if (gc) GID_GUARDA = gc.id;
+    if (g) return (GID_MEMO = g.id);
     if (lista.length < 100) break;
   }
   return null;
@@ -458,7 +495,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 25, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 26, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -476,7 +513,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 25, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 26, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -869,7 +906,7 @@ function textoFundo(m, f){
 async function baleiasServ(m){
   const pr = r => r > 0 ? r / (1 + r) * 100 : null, j = u => fetch(u, {headers: {"User-Agent": "liqmap-vigia"}}).then(r => r.json());
   const [g, okA, okT, okOI, by, bg] = await Promise.all([
-    pega(j(`https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=${m}_USDT&interval=1h&limit=1`)),
+    pega(j(`https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=${m}_USDT&interval=1h&limit=720`)),   // a mesma série do mapa (1 consulta só)
     pega(j(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract?instId=${m}-USDT-SWAP&period=1H&limit=1`)),
     pega(j(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader?instId=${m}-USDT-SWAP&period=1H&limit=1`)),
     pega(j(`https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=${m}-USDT-SWAP`)),
@@ -907,10 +944,10 @@ async function textoRelatorio(m, dados, bot, extra = null){
       const q = (c, p) => pega(cz(c, Object.assign({symbols: bn.symbol, to: agoraS}, p))), h0 = r => r && r[0] && r[0].history || null;
       const [o1, o4, od, o5, oi5, oiH, fAt, fH, ls, oiA] = await Promise.all([
         q("/ohlcv-history", {interval: "1hour", from: agoraS - 46 * 86400}), q("/ohlcv-history", {interval: "4hour", from: agoraS - 33 * 86400}),
-        q("/ohlcv-history", {interval: "daily", from: agoraS - 60 * 86400}), q("/ohlcv-history", {interval: "5min", from: agoraS - 86400 - 600}),
+        q("/ohlcv-history", {interval: "daily", from: agoraS - 60 * 86400}), pega(cz("/ohlcv-history", {symbols: bn.symbol, interval: "5min", from: agoraS - 86400 - 900, to: agoraS})),
         q("/open-interest-history", {interval: "5min", from: agoraS - 86400 - 600, convert_to_usd: "false"}),
         q("/open-interest-history", {interval: "1hour", from: agoraS - 31 * 86400, convert_to_usd: "false"}),
-        pega(cz("/funding-rate", {symbols: bn.symbol})), q("/funding-rate-history", {interval: "1hour", from: agoraS - 3 * 86400}),
+        pega(cz("/funding-rate", {symbols: bn.symbol})), pega(cz("/funding-rate-history", {symbols: mk.filter(x => x.q === "USDT").map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 3 * 86400, to: agoraS})).then(r => r && r.filter(x => x.symbol === bn.symbol)),
         q("/long-short-ratio-history", {interval: "1hour", from: agoraS - 26 * 3600}),
         pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"}))]);
       const vc = h => h && h.length ? h.map(x => ({t: x.t * 1000, o: +x.o, h: +x.h, l: +x.l, c: +x.c, q: +x.v * +x.c, b: +x.bv * +x.c})) : null;
@@ -919,6 +956,12 @@ async function textoRelatorio(m, dados, bot, extra = null){
   } catch (e) { dz = null; }
   let cfgS = {}; try { cfgS = JSON.parse((dados && dados.liqmap2) || "{}"); } catch (e) {}
   let cart = []; try { cart = JSON.parse((dados && dados["liqmap-carteiras"]) || "[]"); } catch (e) {}
+  // carteiras que o vigia (a cada minuto) viu SEM posição nesta moeda não precisam ser consultadas de novo agora
+  if (ORC && extra && extra.b && extra.b.g) try {
+    const cv = await conteudo(extra.b.g, ARQ_CART);
+    if (cv && cv.snaps && Date.now() / 1000 - cv.ultimo < 10 * 60) for (const c of cart) { const sn = cv.snaps[c.addr];
+      if (sn && !sn[m]) ORC.memo.set("POST https://api.hyperliquid.xyz/info " + JSON.stringify({type: "clearinghouseState", user: c.addr}), Promise.resolve(new Response(JSON.stringify({assetPositions: []}), {headers: {"content-type": "application/json"}}))); }
+  } catch (e) {}
   const usarMapa = cfgS.relMapa !== false;
   const [w1, sh1, sd1, sh4, spotJ, btcJ, flx, dem, urpd, evJ, mapaG, bal] = await Promise.all([
     pega(jget(`${vis}/klines?symbol=${s}&interval=1w&limit=1000`)), pega(jget(`${vis}/klines?symbol=${s}&interval=1h&limit=1000`)),
@@ -1858,6 +1901,8 @@ async function verificarStables(bot){
 let CZ = null;
 const MEMO_CZ = {t: 0, m: null};
 async function cz(caminho, params = {}){
+  // "from"/"to" arredondados ao minuto: o relatório e a conferência pedem a mesma série e ela é buscada uma vez só
+  params = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, (k === "from" || k === "to") && typeof v === "number" ? Math.floor(v / 60) * 60 : v]));
   const q = new URLSearchParams(params).toString();
   const r = await fetch("https://api.coinalyze.net/v1" + caminho + (q ? "?" + q : ""), {headers: {api_key: CZ}});
   if (r.status === 429) throw new Error("Coinalyze: limite por minuto (tente em " + (r.headers.get("Retry-After") || "alguns") + " s)");
@@ -1996,7 +2041,7 @@ function linhasOIcorretoras(oiA, mk, px, hl, m){
 
 async function conferir(m, b){
   const agoraS = Math.floor(Date.now() / 1000), out = {m, quando: Date.now(), fontes: []};
-  const [kr, ctx, mapa, gf] = await Promise.all([pega(kraken(m, 60)), pega(hlCtx()), pega(textoMapa(m, true)),
+  const [kr, ctx, mapa, gf] = await Promise.all([pega(kraken(m, 1440)), pega(hlCtx()), pega(textoMapa(m, true)),
     pega(fetch(`https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract=${m}_USDT&limit=9`).then(r => r.json()))]);
   out.preco = {kraken: kr ? kr[kr.length - 1].c : null, hyperliquid: ctx && ctx[m] ? +ctx[m].markPx : null};
   out.funding = {};   // % por 8h
