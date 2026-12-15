@@ -217,3 +217,32 @@ if __name__ == "__main__":
         diag_carteiras()
     except Exception as e:
         print("diag carteiras erro:", e)
+
+
+def diag_guarda():
+    """Gist de dados guardados do bot (v26+): existe? quantos itens válidos e de quais sites (sem conteúdo)."""
+    lista = gh("/gists?per_page=100&page=1")
+    gs = [g for g in lista if "liqmap-bot-guarda.json" in (g.get("files") or {})]
+    print("gists de dados guardados do bot:", len(gs))
+    for g0 in gs:
+        g = gh("/gists/" + g0["id"])
+        f = g["files"]["liqmap-bot-guarda.json"]
+        print("  atualizado:", g.get("updated_at"), "| tamanho:", f.get("size"), "| cortado:", f.get("truncated"))
+        try:
+            d = json.loads(f.get("content") or "{}")
+            agora = time.time() * 1000
+            from urllib.parse import urlparse
+            hosts = {}
+            for k, v in (d.get("itens") or {}).items():
+                h = urlparse(k.split(" ")[1]).netloc
+                hosts[h] = hosts.get(h, 0) + (1 if v.get("ate", 0) > agora else 0)
+            print("  itens ainda válidos por site:", hosts, "| contratos Coinalyze:", bool(d.get("cz")))
+        except Exception as e:
+            print("  erro lendo:", e)
+
+
+if __name__ == "__main__":
+    try:
+        diag_guarda()
+    except Exception as e:
+        print("diag guarda erro:", e)
