@@ -98,15 +98,30 @@ async function conferirTokenGH(env){
 // (a seção fica com "—"), guardando espaço para o envio da resposta no Telegram.
 const fetchOriginal = globalThis.fetch;
 let ORC = null;
+// dados que mudam devagar ficam guardados na memória do Worker entre uma mensagem e outra (não gastam consulta)
+const GUARDA = new Map();
+function tempoGuarda(u){
+  if (/geffmb\.github\.io|raw\.githubusercontent\.com/.test(u)) return 10 * 60e3;
+  if (/coinmetrics|mempool\.space|blockchain\.info|alternative\.me/.test(u)) return 60 * 60e3;
+  if (/kraken\.com.*interval=(10080|21600)|bar=1(Wutc|Mutc)|interval=1[wM]&/.test(u)) return 60 * 60e3;
+  if (/kraken\.com.*interval=1440|bar=1Dutc|interval=1d&/.test(u)) return 10 * 60e3;
+  return 0;
+}
 function fetchOrc(url, op){
-  const u = String(url instanceof Request ? url.url : url), tg = u.includes("api.telegram.org"), gh = u.includes("api.github.com");
+  let u = String(url instanceof Request ? url.url : url);
+  if (u.includes("api.blockchain.info")) { u = u.replace("&cors=true", ""); url = u; }   // mesma consulta escrita de 2 jeitos
+  const tg = u.includes("api.telegram.org"), gh = u.includes("api.github.com");
   const metodo = (op && op.method) || "GET", corpo = op && typeof op.body === "string" ? op.body : op && op.body ? null : "";
   const k = !tg && !gh && corpo !== null && (metodo === "GET" || u.includes("hyperliquid")) ? metodo + " " + u + " " + corpo : null;
   if (k && ORC.memo.has(k)) return ORC.memo.get(k).then(r => r.clone());
+  const ttl = k && metodo === "GET" ? tempoGuarda(u) : 0, g = ttl && GUARDA.get(k);
+  if (g && g.ate > Date.now()) { const pr = Promise.resolve(new Response(g.corpo, {status: 200, headers: {"content-type": g.tipo}})); ORC.memo.set(k, pr); return pr.then(r => r.clone()); }
   if (!tg && ORC.n >= ORC.max) { ORC.pulados++; return Promise.resolve(new Response("{}", {status: 503, statusText: "limite de consultas do Cloudflare"})); }
   ORC.n++;
   const p = fetchOriginal(url, op);
-  if (k) { ORC.memo.set(k, p); p.catch(() => ORC && ORC.memo.delete(k)); return p.then(r => r.clone()); }
+  if (k) { ORC.memo.set(k, p); p.catch(() => ORC && ORC.memo.delete(k));
+    if (ttl) p.then(async r => { if (r.ok) { if (GUARDA.size > 60) GUARDA.clear(); GUARDA.set(k, {ate: Date.now() + ttl, corpo: await r.clone().text(), tipo: r.headers.get("content-type") || "application/json"}); } }).catch(() => {});
+    return p.then(r => r.clone()); }
   return p;
 }
 globalThis.fetch = (url, op) => {
@@ -189,7 +204,7 @@ export default {
       // mensagens do Telegram: confere o segredo, responde 200 na hora e processa em segundo plano
       let upd; try { upd = await req.json(); } catch (e) { return new Response("ok"); }
       const seg = req.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
-      ORC = {n: 1, max: 45, memo: new Map(), pulados: 0};   // 1 = esta própria mensagem não conta, mas fica margem
+      ORC = {n: 1, max: 46, memo: new Map(), pulados: 0};   // 1 = esta própria mensagem não conta, mas fica margem
       const job = (async () => {
         const b = await base(env);
         if (!TG || seg !== await segredoTG(TG.token)) return;
@@ -443,7 +458,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 24, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 25, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -461,7 +476,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 24, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 25, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
