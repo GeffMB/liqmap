@@ -110,7 +110,10 @@ function tempoGuarda(u){
   if (/alternative\.me/.test(u)) return 2 * 36e5;
   if (/bar=1Mutc/.test(u)) return 12 * 36e5;
   if (/kraken\.com.*interval=(10080|21600)|bar=1Wutc|interval=1[wM]&/.test(u)) return 30 * 60e3;
-  if (/kraken\.com.*interval=1440|bar=1Dutc|interval=1d&/.test(u)) return 10 * 60e3;
+  if (/kraken\.com.*interval=1440/.test(u)) return 2 * 60e3;   // a conferência usa o último fechamento como "preço Kraken": não pode ficar velho
+  if (/bar=1Dutc|interval=1d&/.test(u)) return 10 * 60e3;
+  // velas e estatísticas de 1h da Gate (mapa de liquidações): mudam a cada hora; guardar 10 min evita falhar quando a Gate recusa o servidor
+  if (/api\.gateio\.ws\/api\/v4\/futures\/usdt\/(candlesticks|contract_stats)\?.*interval=1h/.test(u)) return 10 * 60e3;
   if (/coinalyze\.net\/v1\/(exchanges|future-markets)/.test(u)) return 0;   // a lista de contratos fica em MEMO_CZ
   return 0;
 }
@@ -181,9 +184,9 @@ async function viaBinance(url, op, u){
 async function spotAlternativo(U){
   const p = U.pathname, sym = U.searchParams.get("symbol") || "", base = sym.replace(/USDT$/, ""), okx = base + "-USDT";
   const J = async x => { const r = await fetchOrc(x); if (!r.ok) throw new Error(r.status); return r.json(); };
-  if (p.endsWith("/ticker/price")) {   // último preço = fechamento da vela semanal em andamento da Kraken (já buscada para as médias)
-    try { const j = await J(`https://api.kraken.com/0/public/OHLC?pair=${base === "BTC" ? "XBT" : base}USD&interval=10080`); if (!(j.error && j.error.length)) { const k = Object.entries(j.result).find(([n]) => n !== "last")[1]; return {symbol: sym, price: k[k.length - 1][4]}; } } catch (e) {}
-    const j = await J(`https://www.okx.com/api/v5/market/ticker?instId=${okx}`); return {symbol: sym, price: j.data[0].last}; }
+  if (p.endsWith("/ticker/price")) {   // preço à vista atual pela OKX (a vela semanal da Kraken fica guardada 30 min e o preço sairia velho)
+    try { const j = await J(`https://www.okx.com/api/v5/market/ticker?instId=${okx}`); if (j.data && j.data[0]) return {symbol: sym, price: j.data[0].last}; } catch (e) {}
+    const j = await J(`https://api.kraken.com/0/public/OHLC?pair=${base === "BTC" ? "XBT" : base}USD&interval=10080`); const k = Object.entries(j.result).find(([n]) => n !== "last")[1]; return {symbol: sym, price: k[k.length - 1][4]}; }
   if (p.endsWith("/depth")) { const d = (await J(`https://www.okx.com/api/v5/market/books-full?instId=${okx}&sz=5000`)).data[0]; return {bids: d.bids.map(x => [x[0], x[1]]), asks: d.asks.map(x => [x[0], x[1]])}; }
   if (!p.endsWith("/klines")) return null;
   const iv = U.searchParams.get("interval"), lim = +(U.searchParams.get("limit") || 500);
@@ -495,7 +498,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 29, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 30, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -513,7 +516,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 29, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 30, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -933,12 +936,16 @@ const ARQ_REL = "liqmap-relatorio.json";   // último relatório de cada moeda (
 // O texto do relatório é montado por RelCore.montar (relatorio-core.js, copiado no fim deste arquivo): o MESMO
 // código do relatório do site. Aqui ficam só as fontes que o servidor alcança: Binance à vista (data-api.binance.vision),
 // futuros da Binance pela Coinalyze (a Binance Futuros bloqueia o Cloudflare), Gate/OKX/Bybit/Bitget e Hyperliquid.
+const ULT_MAPA = {};
 async function textoRelatorio(m, dados, bot, extra = null){
   const M = MOEDAS_BOT[m], s = M.s, agoraS = Math.floor(Date.now() / 1000), agora = Date.now(), vis = "https://data-api.binance.vision/api/v3";
   const kv = k => Array.isArray(k) ? RelCore.kl(k) : null, jget = u => fetch(u, {cf: {cacheTtl: 60}}).then(r => { if (!r.ok) throw new Error(new URL(u).host + " " + r.status); return r.json(); });
   // mapa primeiro: é das partes mais importantes e não pode ficar de fora pelo limite de consultas do Cloudflare
   let cfg0 = {}; try { cfg0 = JSON.parse((dados && dados.liqmap2) || "{}"); } catch (e) {}
-  const mapaP = cfg0.relMapa !== false && MOEDAS_LIQ.includes(m) ? pega(textoMapa(m, true)) : Promise.resolve(null);
+  // se a Gate recusar agora, usa o último mapa bom desta moeda (até 45 min) guardado na memória do Worker
+  const mapaP = cfg0.relMapa !== false && MOEDAS_LIQ.includes(m) ? pega(textoMapa(m, true)).then(x => {
+    if (x) { ULT_MAPA[m] = {t: Date.now(), x}; return x; }
+    const u = ULT_MAPA[m]; return u && Date.now() - u.t < 45 * 60e3 ? Object.assign({}, u.x, {velhoMin: Math.round((Date.now() - u.t) / 60e3)}) : null; }) : Promise.resolve(null);
   // derivativos da Binance pela Coinalyze
   let dz = null;
   if (CZ && MOEDAS_LIQ.includes(m)) try {
@@ -1024,6 +1031,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
     usarMapa, mapa: mapaG ? {shorts: mapaG.acima.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), longs: mapaG.abaixo.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), acima5: mapaG.acima5, fonte: "gate"} : null,
     ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex};
   let {texto, snap} = RelCore.montar(D);
+  if (mapaG && mapaG.velhoMin) texto = texto.replace("4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias)", `4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias — mapa de ${mapaG.velhoMin} min atrás: a Gate recusou o servidor agora)`);
   if (Date.now() < BN_BLOQ_ATE) texto = texto.replace("- Binance à vista: até", "- OKX à vista (a Binance bloqueou o servidor do bot agora): até").replace(/à vista na Binance\)/g, "à vista na Kraken, meses montados com as velas semanais)");
   if (mapaRel && snap.preco && extra && extra.env) { try { mapaRel[s] = snap; await gh(extra.env, "/gists/" + extra.b.gid, {method: "PATCH", body: {files: {[ARQ_REL]: {content: JSON.stringify(mapaRel)}}}}); } catch (e) { console.log("6c", e.message); } }
   return texto;
