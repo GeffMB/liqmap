@@ -98,8 +98,7 @@ async function conferirTokenGH(env){
 // (a seção fica com "—"), guardando espaço para o envio da resposta no Telegram.
 const fetchOriginal = globalThis.fetch;
 let ORC = null;
-globalThis.fetch = (url, op) => {
-  if (!ORC) return fetchOriginal(url, op);
+function fetchOrc(url, op){
   const u = String(url instanceof Request ? url.url : url), tg = u.includes("api.telegram.org"), gh = u.includes("api.github.com");
   const metodo = (op && op.method) || "GET", corpo = op && typeof op.body === "string" ? op.body : op && op.body ? null : "";
   const k = !tg && !gh && corpo !== null && (metodo === "GET" || u.includes("hyperliquid")) ? metodo + " " + u + " " + corpo : null;
@@ -109,7 +108,55 @@ globalThis.fetch = (url, op) => {
   const p = fetchOriginal(url, op);
   if (k) { ORC.memo.set(k, p); p.catch(() => ORC && ORC.memo.delete(k)); return p.then(r => r.clone()); }
   return p;
+}
+globalThis.fetch = (url, op) => {
+  if (!ORC) return fetchOriginal(url, op);
+  const u = String(url instanceof Request ? url.url : url);
+  if (u.startsWith("https://data-api.binance.vision/api/v3/")) return viaBinance(url, op, u);
+  return fetchOrc(url, op);
 };
+// A Binance à vista às vezes bloqueia o servidor do Cloudflare (403). Nesse caso as mesmas consultas são
+// respondidas no formato da Binance com dados da OKX e da Kraken (velas, preço e livro de ofertas), e a Binance
+// não é tentada de novo por 15 min (cada tentativa gasta uma das 50 consultas).
+let BN_BLOQ_ATE = 0, BN_OK_ATE = 0, BN_TESTE = null;
+async function viaBinance(url, op, u){
+  // enquanto não se sabe se a Binance responde, só 1 consulta testa; as outras esperam o resultado
+  if (BN_TESTE && Date.now() > BN_OK_ATE) await BN_TESTE;
+  if (Date.now() > BN_BLOQ_ATE) {
+    let fim = null; if (Date.now() > BN_OK_ATE && !BN_TESTE) BN_TESTE = new Promise(r => fim = r);
+    try {
+      const r = await fetchOrc(url, op);
+      if (r.ok) { BN_OK_ATE = Date.now() + 5 * 60e3; return r; }
+      if (![403, 418, 429, 451].includes(r.status)) return r;
+      BN_BLOQ_ATE = Date.now() + 15 * 60e3;
+    } finally { if (fim) { BN_TESTE = null; fim(); } }
+  }
+  try { const alt = await spotAlternativo(new URL(u)); if (alt) return new Response(JSON.stringify(alt), {headers: {"content-type": "application/json"}}); } catch (e) {}
+  return new Response("{}", {status: 403, statusText: "Binance bloqueada e reserva indisponível"});
+}
+async function spotAlternativo(U){
+  const p = U.pathname, sym = U.searchParams.get("symbol") || "", base = sym.replace(/USDT$/, ""), okx = base + "-USDT";
+  const J = async x => { const r = await fetchOrc(x); if (!r.ok) throw new Error(r.status); return r.json(); };
+  if (p.endsWith("/ticker/price")) { const j = await J(`https://www.okx.com/api/v5/market/ticker?instId=${okx}`); return {symbol: sym, price: j.data[0].last}; }
+  if (p.endsWith("/depth")) { const d = (await J(`https://www.okx.com/api/v5/market/books-full?instId=${okx}&sz=5000`)).data[0]; return {bids: d.bids.map(x => [x[0], x[1]]), asks: d.asks.map(x => [x[0], x[1]])}; }
+  if (!p.endsWith("/klines")) return null;
+  const iv = U.searchParams.get("interval"), lim = +(U.searchParams.get("limit") || 500);
+  const dur = {"1m": 6e4, "5m": 3e5, "15m": 9e5, "30m": 18e5, "1h": 36e5, "4h": 144e5, "1d": 864e5, "1w": 6048e5, "1M": 2592e6}[iv];
+  if (!dur) return null;
+  // velas sem o volume comprador (x[10] = null): o relatório não usa estas no fluxo spot × futuros
+  const okxK = async () => { const bar = {"1h": "1H", "4h": "4H", "1d": "1Dutc", "1w": "1Wutc", "1M": "1Mutc"}[iv] || iv;
+    const j = await J(`https://www.okx.com/api/v5/market/${iv === "1M" ? "history-candles" : "candles"}?instId=${okx}&bar=${bar}&limit=${iv === "1M" ? 100 : 300}`);
+    return j.data.slice().reverse().map(x => [+x[0], x[1], x[2], x[3], x[4], x[5], +x[0] + dur - 1, x[7], 0, null, null, "0"]); };
+  const krK = async () => { const iK = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440, "1w": 10080}[iv]; if (!iK) throw new Error("intervalo");
+    const j = await J(`https://api.kraken.com/0/public/OHLC?pair=${base === "BTC" ? "XBT" : base}USD&interval=${iK}`);
+    if (j.error && j.error.length) throw new Error(j.error[0]);
+    const k = Object.entries(j.result).find(([n]) => n !== "last")[1];
+    return k.map(x => [x[0] * 1000, x[1], x[2], x[3], x[4], x[6], x[0] * 1000 + dur - 1, String(+x[6] * +x[5]), x[7], null, null, "0"]); };
+  // OKX entrega até 300 velas; quando o pedido é maior (semanal, 1h longo), a Kraken (até 720) vem primeiro
+  const ordem = lim > 300 && iv !== "1M" ? [krK, okxK] : [okxK, krK];
+  for (const f of ordem) { try { const v = await f(); if (v && v.length) return v.slice(-lim); } catch (e) {} }
+  return null;
+}
 
 export default {
   async scheduled(evento, env, ctx) {
@@ -390,7 +437,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 22, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 23, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -408,7 +455,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 22, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 23, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -859,6 +906,8 @@ async function textoRelatorio(m, dados, bot, extra = null){
     pega(jget(URL_FLUXOS)), pega(jget(SITE + "demanda.json")), pega(jget(SITE + "urpd.json")), pega(jget(URL_EVENTOS)),
     usarMapa && MOEDAS_LIQ.includes(m) ? pega(textoMapa(m, true)) : null, MOEDAS_LIQ.includes(m) ? pega(baleiasServ(m)) : null]);
   const W1 = kv(w1), SH1 = kv(sh1), SD1 = kv(sd1), SH4 = kv(sh4), spot = spotJ ? +spotJ.price : null;
+  const semAgr = k => Array.isArray(k) && k.length > 0 && k[k.length - 1][10] === null;   // velas da reserva (OKX/Kraken) não têm compra a mercado
+  const fluxoSpot = !semAgr(sh1);
   const fut = dz && dz.M && dz.M.length ? dz.M[dz.M.length - 1].c : dz && dz.H1 && dz.H1.length ? dz.H1[dz.H1.length - 1].c : null;
   const preco = fut || spot || (SH1 ? SH1[SH1.length - 1].c : null);
   // open interest: série de 5 min (6b), 1 leitura por dia nos últimos 30 dias (alavancagem e pico/mínima) e variação de 24h
@@ -884,16 +933,17 @@ async function textoRelatorio(m, dados, bot, extra = null){
   const [sf, fundo, ex] = await Promise.all([
     MOEDAS_LIQ.includes(m) ? pega(conferir(m, {bot: bot || {}})) : Promise.resolve({erro: "moeda sem segunda fonte"}),
     M.cm ? pega(RelCore.fundo(s, {flx,
-      funding: async () => dz && dz.fH && dz.fH.length ? dz.fH.map(x => fundPct(+x.c)) : (await fundingCEX(m) || {}).v != null ? [(await fundingCEX(m)).v] : null,
+      funding: async () => { if (dz && dz.fH && dz.fH.length) return dz.fH.map(x => fundPct(+x.c)); const f = await fundingCEX(m); return f && f.v != null ? [f.v] : null; },
       fundingFonte: dz && dz.fH ? "Binance, pela Coinalyze" : "Hyperliquid",
       oi30: async () => oiD && oiD.length ? oiD.map(x => x.q) : null, oiFonte: "Binance, pela Coinalyze"})) : Promise.resolve(null),
     RelCore.extras({simb: s, base: m, preco, carteiras: cart, hl: !!M.hl})]);
   const notas = [];
   if (dz) notas.push("velas, fluxo, open interest e funding dos futuros da Binance pela Coinalyze; tendência e níveis pelas velas à vista da Binance", "top traders e basis exatos da Binance só no relatório do site (a Binance bloqueia o servidor do bot)");
   else notas.push("sem dados de futuros agora: preço, tendência e níveis do mercado à vista da Binance");
+  if (!fluxoSpot) notas.push("a Binance à vista bloqueou o servidor agora: velas à vista e livro pela OKX/Kraken, sem o fluxo spot × futuros");
   const D = {origem: "bot", base: m, simb: s, agora, preco, spot, basis: fut && spot ? (fut / spot - 1) * 100 : null, notas,
     H1: dz && dz.H1 && dz.H1.length > 24 ? dz.H1 : SH1, H1n: SH1, H4: dz && dz.H4 && dz.H4.length >= 30 ? dz.H4 : null, D1: dz && dz.D1 && dz.D1.length >= 30 ? dz.D1 : null, D1t: SD1, W1,
-    SH1: dz ? SH1 : null, SD1, SH4,
+    SH1: dz && fluxoSpot ? SH1 : null, SD1: fluxoSpot ? SD1 : null, SH4: fluxoSpot ? SH4 : null,
     M: dz ? dz.M : null, mMin: 5, oiSerie, oiQ, mk: preco, oiD, oi24, oi24usd,
     funding: dz && dz.fAt != null ? {atual: fundPct(dz.fAt), med3: dz.fH && dz.fH.length ? fundPct(dz.fH.reduce((a, x) => a + +x.c, 0) / dz.fH.length) : null} : null,
     ls: lsU ? {ratio: +lsU.r, pct: +lsU.l} : null, top: null, bal: bal && bal.media ? bal : null, hl,
@@ -902,7 +952,8 @@ async function textoRelatorio(m, dados, bot, extra = null){
     linhas: hs.map(d => ({p: d.pts[0].p, alerta: d.alerta, nota: d.nota})), zonas: ds.filter(d => d.tipo === "zonaLiq" || d.tipo === "retangulo").length,
     usarMapa, mapa: mapaG ? {shorts: mapaG.acima.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), longs: mapaG.abaixo.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), acima5: mapaG.acima5, fonte: "gate"} : null,
     ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex};
-  const {texto, snap} = RelCore.montar(D);
+  let {texto, snap} = RelCore.montar(D);
+  if (Date.now() < BN_BLOQ_ATE) texto = texto.replace("- Binance à vista: até", "- OKX à vista (a Binance bloqueou o servidor do bot agora): até").replace(/à vista na Binance\)/g, "à vista na OKX)");
   if (mapaRel && snap.preco && extra && extra.env) { try { mapaRel[s] = snap; await gh(extra.env, "/gists/" + extra.b.gid, {method: "PATCH", body: {files: {[ARQ_REL]: {content: JSON.stringify(mapaRel)}}}}); } catch (e) { console.log("6c", e.message); } }
   return texto;
 }
