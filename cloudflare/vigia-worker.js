@@ -92,8 +92,28 @@ async function conferirTokenGH(env){
   catch (e) { return "erro: " + e.message; }
 }
 
+// Limite do plano grátis do Cloudflare: no máximo 50 consultas externas por mensagem do Telegram. O relatório
+// completo passou disso e a resposta nem chegava a ser enviada. Aqui, durante uma mensagem do bot: consultas
+// repetidas (mesmo endereço) são feitas uma vez só, e perto do limite as consultas opcionais são puladas
+// (a seção fica com "—"), guardando espaço para o envio da resposta no Telegram.
+const fetchOriginal = globalThis.fetch;
+let ORC = null;
+globalThis.fetch = (url, op) => {
+  if (!ORC) return fetchOriginal(url, op);
+  const u = String(url instanceof Request ? url.url : url), tg = u.includes("api.telegram.org"), gh = u.includes("api.github.com");
+  const metodo = (op && op.method) || "GET", corpo = op && typeof op.body === "string" ? op.body : op && op.body ? null : "";
+  const k = !tg && !gh && corpo !== null && (metodo === "GET" || u.includes("hyperliquid")) ? metodo + " " + u + " " + corpo : null;
+  if (k && ORC.memo.has(k)) return ORC.memo.get(k).then(r => r.clone());
+  if (!tg && ORC.n >= ORC.max) { ORC.pulados++; return Promise.resolve(new Response("{}", {status: 503, statusText: "limite de consultas do Cloudflare"})); }
+  ORC.n++;
+  const p = fetchOriginal(url, op);
+  if (k) { ORC.memo.set(k, p); p.catch(() => ORC && ORC.memo.delete(k)); return p.then(r => r.clone()); }
+  return p;
+};
+
 export default {
   async scheduled(evento, env, ctx) {
+    ORC = null;
     ctx.waitUntil(vigiar(env, new Date(evento.scheduledTime)).catch(e => console.log("Erro:", e.message)));
     ctx.waitUntil(dispararRobos(env, new Date(evento.scheduledTime)).catch(e => console.log("Robôs:", e.message)));
     ctx.waitUntil((async () => { const b = await base(env); if (TG) await automaticosBot(env, b, evento.scheduledTime / 1000); })().catch(e => console.log("Bot auto:", e.message)));
@@ -101,6 +121,7 @@ export default {
   // abrir o endereço do Worker no navegador mostra o status; /rodar força uma verificação agora
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
+    if (u.pathname !== "/tg") ORC = null;
     if (u.pathname === "/conferir") {   // segunda fonte para o relatório do site
       const cab = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"};
       try {
@@ -115,14 +136,17 @@ export default {
       // mensagens do Telegram: confere o segredo, responde 200 na hora e processa em segundo plano
       let upd; try { upd = await req.json(); } catch (e) { return new Response("ok"); }
       const seg = req.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
+      ORC = {n: 1, max: 45, memo: new Map(), pulados: 0};   // 1 = esta própria mensagem não conta, mas fica margem
       const job = (async () => {
         const b = await base(env);
         if (!TG || seg !== await segredoTG(TG.token)) return;
         await atenderTelegram(env, upd, b);
+        if (ORC) console.log("bot: consultas", ORC.n, "puladas pelo limite", ORC.pulados);
       })().catch(async e => { console.log("bot", e.message); try { if (TG) await enviar("⚠️ Não consegui responder agora (" + e.message + "). Tente de novo em 1 minuto."); } catch (x) {} });
       // a análise por IA pode passar dos 30 s do segundo plano: nesse caso o Telegram espera a resposta
       const t = (upd.message && upd.message.text) || (upd.callback_query && upd.callback_query.data) || "";
-      if (/^\/?an[aá]lise/i.test(t)) await job; else ctx.waitUntil(job);
+      // a análise por IA e o relatório completo podem passar dos 30 s do segundo plano: nesses casos o Telegram espera a resposta
+      if (/^\/?(an[aá]lise|relat[oó]rio)/i.test(t)) await job; else ctx.waitUntil(job);
       return new Response("ok");
     }
     if (u.pathname === "/rodar") {
@@ -366,7 +390,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 21, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 22, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -384,7 +408,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 21, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 22, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
