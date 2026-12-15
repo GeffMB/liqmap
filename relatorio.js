@@ -18,7 +18,7 @@ const ok = p => p.catch(() => null);
 const kl = k => k.map(x => ({t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], q: +x[7], b: +x[10]}));
 function carregar(src, global){ return new Promise((res, rej) => { if (window[global]) return res(window[global]);
   const sc = document.createElement("script"); sc.src = src; sc.onload = () => res(window[global]); sc.onerror = () => rej(new Error("não carregou " + src)); document.head.append(sc); }); }
-const coreP = () => carregar("relatorio-core.js?v=2", "RelCore");
+const coreP = () => carregar("relatorio-core.js?v=3", "RelCore");
 
 // ---------- segunda fonte: os mesmos números por outras corretoras (via vigia do Cloudflare + Coinalyze) ----------
 const URL_VIGIA = "https://liqmap-vigia.gefersonmarques.workers.dev";

@@ -289,8 +289,13 @@ function montar(D){
   // 1. preço
   L.push("1) PREÇO");
   L.push(`- Futuro: ${P(preco)} | Spot: ${P(D.spot)} | basis (futuro vs índice): ${D.basis != null ? pc(D.basis, 3) : "—"}`);
-  if (H1 && H1.length > 25) { const c = H1.map(x => x.c), v24 = H1.slice(-24);
-    L.push(`- Variação: 1h ${pc((c[c.length - 1] / c[c.length - 2] - 1) * 100, 2)} · 4h ${pc((c[c.length - 1] / c[c.length - 5] - 1) * 100, 2)} · 24h ${pc((c[c.length - 1] / c[c.length - 25] - 1) * 100, 2)}` + (DT && DT.length > 31 ? ` · 7 dias ${pc((DT[DT.length - 1].c / DT[DT.length - 8].c - 1) * 100, 1)} · 30 dias ${pc((DT[DT.length - 1].c / DT[DT.length - 31].c - 1) * 100, 1)}` : ""));
+  if (H1 && H1.length > 25) {
+    // variações pelo horário (não pela posição da vela): se a fonte pular uma vela, a conta não desloca
+    const ult = H1[H1.length - 1], pAt = preco || ult.c, fech = (v, t) => { let r = null; for (const k of v) { if (k.t + (v === H1 ? 36e5 : DIA) <= t + 1) r = k.c; else break; } return r; };
+    const fim = ult.t + 36e5, vh = h => { const c = fech(H1, fim - h * 36e5); return c ? pc((pAt / c - 1) * 100, 2) : "—"; };
+    const vd = d => { const c = DT && fech(DT, fim - d * DIA); return c ? pc((pAt / c - 1) * 100, 1) : "—"; };
+    const v24 = H1.filter(k => k.t >= fim - 24 * 36e5);
+    L.push(`- Variação: 1h ${vh(1)} · 4h ${vh(4)} · 24h ${vh(24)}` + (DT && DT.length > 31 ? ` · 7 dias ${vd(7)} · 30 dias ${vd(30)}` : ""));
     L.push(`- Máxima / mínima 24h: ${P(Math.max(...v24.map(x => x.h)))} / ${P(Math.min(...v24.map(x => x.l)))}` + (DT && DT.length >= 30 ? ` · máxima / mínima 30 dias: ${P(Math.max(...DT.slice(-30).map(x => x.h)))} / ${P(Math.min(...DT.slice(-30).map(x => x.l)))}` : "")); }
   L.push("");
 

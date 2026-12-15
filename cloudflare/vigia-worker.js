@@ -495,7 +495,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 27, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 28, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -513,7 +513,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 27, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 28, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -936,6 +936,9 @@ const ARQ_REL = "liqmap-relatorio.json";   // último relatório de cada moeda (
 async function textoRelatorio(m, dados, bot, extra = null){
   const M = MOEDAS_BOT[m], s = M.s, agoraS = Math.floor(Date.now() / 1000), agora = Date.now(), vis = "https://data-api.binance.vision/api/v3";
   const kv = k => Array.isArray(k) ? RelCore.kl(k) : null, jget = u => fetch(u, {cf: {cacheTtl: 60}}).then(r => { if (!r.ok) throw new Error(new URL(u).host + " " + r.status); return r.json(); });
+  // mapa primeiro: é das partes mais importantes e não pode ficar de fora pelo limite de consultas do Cloudflare
+  let cfg0 = {}; try { cfg0 = JSON.parse((dados && dados.liqmap2) || "{}"); } catch (e) {}
+  const mapaP = cfg0.relMapa !== false && MOEDAS_LIQ.includes(m) ? pega(textoMapa(m, true)) : Promise.resolve(null);
   // derivativos da Binance pela Coinalyze
   let dz = null;
   if (CZ && MOEDAS_LIQ.includes(m)) try {
@@ -943,8 +946,8 @@ async function textoRelatorio(m, dados, bot, extra = null){
     if (bn) {
       const q = (c, p) => pega(cz(c, Object.assign({symbols: bn.symbol, to: agoraS}, p))), h0 = r => r && r[0] && r[0].history || null;
       const [o1, o4, od, o5, oi5, oiH, fAt, fH, ls, oiA] = await Promise.all([
-        q("/ohlcv-history", {interval: "1hour", from: agoraS - 46 * 86400}), q("/ohlcv-history", {interval: "4hour", from: agoraS - 33 * 86400}),
-        q("/ohlcv-history", {interval: "daily", from: agoraS - 60 * 86400}), pega(cz("/ohlcv-history", {symbols: bn.symbol, interval: "5min", from: agoraS - 86400 - 900, to: agoraS})),
+        q("/ohlcv-history", {interval: "1hour", from: agoraS - 46 * 86400}), q("/ohlcv-history", {interval: "4hour", from: agoraS - 36 * 86400}),
+        q("/ohlcv-history", {interval: "daily", from: agoraS - 520 * 86400}), pega(cz("/ohlcv-history", {symbols: bn.symbol, interval: "5min", from: agoraS - 86400 - 900, to: agoraS})),
         q("/open-interest-history", {interval: "5min", from: agoraS - 86400 - 600, convert_to_usd: "false"}),
         q("/open-interest-history", {interval: "1hour", from: agoraS - 31 * 86400, convert_to_usd: "false"}),
         pega(cz("/funding-rate", {symbols: bn.symbol})), pega(cz("/funding-rate-history", {symbols: mk.filter(x => x.q === "USDT").map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 3 * 86400, to: agoraS})).then(r => r && r.filter(x => x.symbol === bn.symbol)),
@@ -963,15 +966,18 @@ async function textoRelatorio(m, dados, bot, extra = null){
       if (sn && !sn[m]) ORC.memo.set("POST https://api.hyperliquid.xyz/info " + JSON.stringify({type: "clearinghouseState", user: c.addr}), Promise.resolve(new Response(JSON.stringify({assetPositions: []}), {headers: {"content-type": "application/json"}}))); }
   } catch (e) {}
   const usarMapa = cfgS.relMapa !== false;
+  // velas à vista: só para o fluxo spot × futuros (a tendência usa as velas dos futuros, como no site).
+  // Com a Binance à vista bloqueando o servidor, a reserva (OKX/Kraken) não tem compra a mercado: nem busca.
+  const bnBloq = Date.now() < BN_BLOQ_ATE, temFut = !!(dz && dz.H1 && dz.H1.length > 24);
   const [w1, sh1, sd1, sh4, spotJ, btcJ, flx, dem, urpd, evJ, mapaG, bal] = await Promise.all([
-    pega(jget(`${vis}/klines?symbol=${s}&interval=1w&limit=1000`)), pega(jget(`${vis}/klines?symbol=${s}&interval=1h&limit=1000`)),
-    pega(jget(`${vis}/klines?symbol=${s}&interval=1d&limit=500`)), pega(jget(`${vis}/klines?symbol=${s}&interval=4h&limit=181`)),
+    pega(jget(`${vis}/klines?symbol=${s}&interval=1w&limit=1000`)), bnBloq && temFut ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=1h&limit=${temFut ? 200 : 1000}`)),
+    bnBloq && temFut ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=1d&limit=${temFut ? 40 : 500}`)), bnBloq ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=4h&limit=181`)),
     pega(jget(`${vis}/ticker/price?symbol=${s}`)), m === "BTC" ? null : pega(jget(`${vis}/ticker/price?symbol=BTCUSDT`)),
     pega(jget(URL_FLUXOS)), pega(jget(SITE + "demanda.json")), pega(jget(SITE + "urpd.json")), pega(jget(URL_EVENTOS)),
-    usarMapa && MOEDAS_LIQ.includes(m) ? pega(textoMapa(m, true)) : null, MOEDAS_LIQ.includes(m) ? pega(baleiasServ(m)) : null]);
+    mapaP, MOEDAS_LIQ.includes(m) ? pega(baleiasServ(m)) : null]);
   const W1 = kv(w1), SH1 = kv(sh1), SD1 = kv(sd1), SH4 = kv(sh4), spot = spotJ ? +spotJ.price : null;
   const semAgr = k => Array.isArray(k) && k.length > 0 && k[k.length - 1][10] === null;   // velas da reserva (OKX/Kraken) não têm compra a mercado
-  const fluxoSpot = !semAgr(sh1);
+  const fluxoSpot = !!sh1 && !semAgr(sh1);
   const fut = dz && dz.M && dz.M.length ? dz.M[dz.M.length - 1].c : dz && dz.H1 && dz.H1.length ? dz.H1[dz.H1.length - 1].c : null;
   const preco = fut || spot || (SH1 ? SH1[SH1.length - 1].c : null);
   // open interest: série de 5 min (6b), 1 leitura por dia nos últimos 30 dias (alavancagem e pico/mínima) e variação de 24h
@@ -1002,11 +1008,11 @@ async function textoRelatorio(m, dados, bot, extra = null){
       oi30: async () => oiD && oiD.length ? oiD.map(x => x.q) : null, oiFonte: "Binance, pela Coinalyze"})) : Promise.resolve(null),
     RelCore.extras({simb: s, base: m, preco, carteiras: cart, hl: !!M.hl})]);
   const notas = [];
-  if (dz) notas.push("velas, fluxo, open interest e funding dos futuros da Binance pela Coinalyze; tendência e níveis pelas velas à vista da Binance", "top traders e basis exatos da Binance só no relatório do site (a Binance bloqueia o servidor do bot)");
+  if (dz) notas.push("velas, tendência, níveis, fluxo, open interest e funding dos futuros da Binance pela Coinalyze", "top traders e basis exatos da Binance só no relatório do site (a Binance bloqueia o servidor do bot)");
   else notas.push("sem dados de futuros agora: preço, tendência e níveis do mercado à vista da Binance");
-  if (!fluxoSpot) notas.push("a Binance à vista bloqueou o servidor agora: velas à vista e livro pela OKX/Kraken, sem o fluxo spot × futuros");
+  if (!fluxoSpot) notas.push("a Binance à vista bloqueou o servidor agora: semanal, livro e retornos pela OKX/Kraken, e sem o fluxo spot × futuros (seção 5)");
   const D = {origem: "bot", base: m, simb: s, agora, preco, spot, basis: fut && spot ? (fut / spot - 1) * 100 : null, notas,
-    H1: dz && dz.H1 && dz.H1.length > 24 ? dz.H1 : SH1, H1n: SH1, H4: dz && dz.H4 && dz.H4.length >= 30 ? dz.H4 : null, D1: dz && dz.D1 && dz.D1.length >= 30 ? dz.D1 : null, D1t: SD1, W1,
+    H1: temFut ? dz.H1 : SH1, H1n: temFut ? dz.H1 : SH1, H4: dz && dz.H4 && dz.H4.length >= 30 ? dz.H4 : null, D1: dz && dz.D1 && dz.D1.length >= 30 ? dz.D1 : null, D1t: dz && dz.D1 && dz.D1.length >= 200 ? dz.D1 : SD1, W1,
     SH1: dz && fluxoSpot ? SH1 : null, SD1: fluxoSpot ? SD1 : null, SH4: fluxoSpot ? SH4 : null,
     M: dz ? dz.M : null, mMin: 5, oiSerie, oiQ, mk: preco, oiD, oi24, oi24usd,
     funding: dz && dz.fAt != null ? {atual: fundPct(dz.fAt), med3: dz.fH && dz.fH.length ? fundPct(dz.fH.reduce((a, x) => a + +x.c, 0) / dz.fH.length) : null} : null,
@@ -2396,8 +2402,13 @@ function montar(D){
   // 1. preço
   L.push("1) PREÇO");
   L.push(`- Futuro: ${P(preco)} | Spot: ${P(D.spot)} | basis (futuro vs índice): ${D.basis != null ? pc(D.basis, 3) : "—"}`);
-  if (H1 && H1.length > 25) { const c = H1.map(x => x.c), v24 = H1.slice(-24);
-    L.push(`- Variação: 1h ${pc((c[c.length - 1] / c[c.length - 2] - 1) * 100, 2)} · 4h ${pc((c[c.length - 1] / c[c.length - 5] - 1) * 100, 2)} · 24h ${pc((c[c.length - 1] / c[c.length - 25] - 1) * 100, 2)}` + (DT && DT.length > 31 ? ` · 7 dias ${pc((DT[DT.length - 1].c / DT[DT.length - 8].c - 1) * 100, 1)} · 30 dias ${pc((DT[DT.length - 1].c / DT[DT.length - 31].c - 1) * 100, 1)}` : ""));
+  if (H1 && H1.length > 25) {
+    // variações pelo horário (não pela posição da vela): se a fonte pular uma vela, a conta não desloca
+    const ult = H1[H1.length - 1], pAt = preco || ult.c, fech = (v, t) => { let r = null; for (const k of v) { if (k.t + (v === H1 ? 36e5 : DIA) <= t + 1) r = k.c; else break; } return r; };
+    const fim = ult.t + 36e5, vh = h => { const c = fech(H1, fim - h * 36e5); return c ? pc((pAt / c - 1) * 100, 2) : "—"; };
+    const vd = d => { const c = DT && fech(DT, fim - d * DIA); return c ? pc((pAt / c - 1) * 100, 1) : "—"; };
+    const v24 = H1.filter(k => k.t >= fim - 24 * 36e5);
+    L.push(`- Variação: 1h ${vh(1)} · 4h ${vh(4)} · 24h ${vh(24)}` + (DT && DT.length > 31 ? ` · 7 dias ${vd(7)} · 30 dias ${vd(30)}` : ""));
     L.push(`- Máxima / mínima 24h: ${P(Math.max(...v24.map(x => x.h)))} / ${P(Math.min(...v24.map(x => x.l)))}` + (DT && DT.length >= 30 ? ` · máxima / mínima 30 dias: ${P(Math.max(...DT.slice(-30).map(x => x.h)))} / ${P(Math.min(...DT.slice(-30).map(x => x.l)))}` : "")); }
   L.push("");
 
