@@ -495,7 +495,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 28, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 29, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -513,7 +513,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 28, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 29, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -1001,8 +1001,9 @@ async function textoRelatorio(m, dados, bot, extra = null){
   if (extra && extra.b && extra.b.g) { try { mapaRel = (await conteudo(extra.b.g, ARQ_REL)) || {}; ant = mapaRel[s] || null;
     if (ant && ((ant.s && ant.s !== s) || (ant.preco && preco && Math.abs(Math.log(preco / ant.preco)) >= Math.log(1.5)))) ant = null; } catch (e) {} }
   const [sf, fundo, ex] = await Promise.all([
-    MOEDAS_LIQ.includes(m) ? pega(conferir(m, {bot: bot || {}})) : Promise.resolve({erro: "moeda sem segunda fonte"}),
-    M.cm ? pega(RelCore.fundo(s, {flx,
+    // na conferência, sem o 2º painel de fundo (consome ~8 consultas do limite de 50 do Cloudflare)
+    MOEDAS_LIQ.includes(m) ? pega(conferir(m, {bot: bot || {}, semFundo: true})) : Promise.resolve({erro: "moeda sem segunda fonte"}),
+    M.cm ? pega(RelCore.fundo(s, {flx, dia: dz && dz.D1 && dz.D1.length >= 200 ? dz.D1 : null, sem: Array.isArray(w1) && w1.length >= 200 ? w1 : null,
       funding: async () => { if (dz && dz.fH && dz.fH.length) return dz.fH.map(x => fundPct(+x.c)); const f = await fundingCEX(m); return f && f.v != null ? [f.v] : null; },
       fundingFonte: dz && dz.fH ? "Binance, pela Coinalyze" : "Hyperliquid",
       oi30: async () => oiD && oiD.length ? oiD.map(x => x.q) : null, oiFonte: "Binance, pela Coinalyze"})) : Promise.resolve(null),
@@ -2075,7 +2076,7 @@ async function conferir(m, b){
         out.liq = {h1: s(1), h4: s(4), h24: s(24), fonte: [...new Set(mk.map(nome))].join(", ")}; }
     } catch (e) { out.erroCZ = e.message; }
   } else out.fontes.push("sem Coinalyze (só Gate e Hyperliquid)");
-  if (MOEDAS_BOT[m].cm) { try { const f = await calcFundo(m); aplicarOI(f, m, b.bot); out.fundo = {n: f.n, meio: f.meio, itens: f.out.map(x => ({nome: x.nome, st: x.st, valor: x.valor}))}; } catch (e) {} }
+  if (MOEDAS_BOT[m].cm && !(b && b.semFundo)) { try { const f = await calcFundo(m); aplicarOI(f, m, b.bot); out.fundo = {n: f.n, meio: f.meio, itens: f.out.map(x => ({nome: x.nome, st: x.st, valor: x.valor}))}; } catch (e) {} }
   return out;
 }
 
@@ -2246,7 +2247,7 @@ async function fundo(s, deps = {}){
   const vis = "https://data-api.binance.vision/api/v3/klines?symbol=", velas = k => k.map(x => ({t: +x[0], c: +x[4]}));
   const er = p => p.catch(e => e instanceof Error ? e : new Error(String(e)));
   const [kd, kw, fund, oi, fng, flx, mvrv, hash, kb] = await Promise.all([
-    er(J(vis + s + "&interval=1d&limit=400")), er(J(vis + s + "&interval=1w&limit=500")),
+    deps.dia ? Promise.resolve(deps.dia) : er(J(vis + s + "&interval=1d&limit=400")), deps.sem ? Promise.resolve(deps.sem) : er(J(vis + s + "&interval=1w&limit=500")),
     er(Promise.resolve(deps.funding ? deps.funding() : null)), er(Promise.resolve(deps.oi30 ? deps.oi30() : null)),
     er(J("https://api.alternative.me/fng/?limit=7")), er(Promise.resolve(deps.flx || null)),
     er(J("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=" + M.cm + "&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=100&start_time=" + new Date(Date.now() - 20 * DIA).toISOString().slice(0, 10))),
@@ -2254,7 +2255,8 @@ async function fundo(s, deps = {}){
   const erro = x => x instanceof Error || x == null;
   const out = [], add = o => out.push(o);
   const falta = (nome, e) => add({nome, valor: "—", detalhe: "fonte indisponível agora" + (e instanceof Error && e.message ? " (" + e.message + ")" : ""), st: -1});
-  const D = erro(kd) ? null : velas(kd), W = erro(kw) ? null : velas(kw), preco = D ? D[D.length - 1].c : null;
+  const vv = x => x[0] && x[0].t != null ? x.map(k => ({t: k.t, c: k.c})) : velas(x);   // aceita velas já prontas ({t, c}) ou da Binance
+  const D = erro(kd) ? null : vv(kd), W = erro(kw) ? null : vv(kw), preco = D ? D[D.length - 1].c : null;
   { const nome = "MVRV abaixo de 1", pts = erro(mvrv) ? [] : (mvrv.data || []).filter(x => x.CapMVRVCur != null);
     if (!pts.length) falta(nome, mvrv);
     else { const u = pts[pts.length - 1], v0 = +u.CapMVRVCur, pu = +u.PriceUSD, dt = new Date(u.time).toLocaleDateString("pt-BR", {timeZone: "UTC"});
@@ -2405,7 +2407,8 @@ function montar(D){
   if (H1 && H1.length > 25) {
     // variações pelo horário (não pela posição da vela): se a fonte pular uma vela, a conta não desloca
     const ult = H1[H1.length - 1], pAt = preco || ult.c, fech = (v, t) => { let r = null; for (const k of v) { if (k.t + (v === H1 ? 36e5 : DIA) <= t + 1) r = k.c; else break; } return r; };
-    const fim = ult.t + 36e5, vh = h => { const c = fech(H1, fim - h * 36e5); return c ? pc((pAt / c - 1) * 100, 2) : "—"; };
+    // janela medida a partir de AGORA: "4h" = preço de fechamento mais recente de pelo menos 4h atrás (não 3h e pouco)
+    const fim = Math.min(agora, ult.t + 36e5), vh = h => { const c = fech(H1, fim - h * 36e5); return c ? pc((pAt / c - 1) * 100, 2) : "—"; };
     const vd = d => { const c = DT && fech(DT, fim - d * DIA); return c ? pc((pAt / c - 1) * 100, 1) : "—"; };
     const v24 = H1.filter(k => k.t >= fim - 24 * 36e5);
     L.push(`- Variação: 1h ${vh(1)} · 4h ${vh(4)} · 24h ${vh(24)}` + (DT && DT.length > 31 ? ` · 7 dias ${vd(7)} · 30 dias ${vd(30)}` : ""));

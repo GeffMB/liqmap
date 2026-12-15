@@ -133,7 +133,7 @@ async function fundo(s, deps = {}){
   const vis = "https://data-api.binance.vision/api/v3/klines?symbol=", velas = k => k.map(x => ({t: +x[0], c: +x[4]}));
   const er = p => p.catch(e => e instanceof Error ? e : new Error(String(e)));
   const [kd, kw, fund, oi, fng, flx, mvrv, hash, kb] = await Promise.all([
-    er(J(vis + s + "&interval=1d&limit=400")), er(J(vis + s + "&interval=1w&limit=500")),
+    deps.dia ? Promise.resolve(deps.dia) : er(J(vis + s + "&interval=1d&limit=400")), deps.sem ? Promise.resolve(deps.sem) : er(J(vis + s + "&interval=1w&limit=500")),
     er(Promise.resolve(deps.funding ? deps.funding() : null)), er(Promise.resolve(deps.oi30 ? deps.oi30() : null)),
     er(J("https://api.alternative.me/fng/?limit=7")), er(Promise.resolve(deps.flx || null)),
     er(J("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=" + M.cm + "&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=100&start_time=" + new Date(Date.now() - 20 * DIA).toISOString().slice(0, 10))),
@@ -141,7 +141,8 @@ async function fundo(s, deps = {}){
   const erro = x => x instanceof Error || x == null;
   const out = [], add = o => out.push(o);
   const falta = (nome, e) => add({nome, valor: "—", detalhe: "fonte indisponível agora" + (e instanceof Error && e.message ? " (" + e.message + ")" : ""), st: -1});
-  const D = erro(kd) ? null : velas(kd), W = erro(kw) ? null : velas(kw), preco = D ? D[D.length - 1].c : null;
+  const vv = x => x[0] && x[0].t != null ? x.map(k => ({t: k.t, c: k.c})) : velas(x);   // aceita velas já prontas ({t, c}) ou da Binance
+  const D = erro(kd) ? null : vv(kd), W = erro(kw) ? null : vv(kw), preco = D ? D[D.length - 1].c : null;
   { const nome = "MVRV abaixo de 1", pts = erro(mvrv) ? [] : (mvrv.data || []).filter(x => x.CapMVRVCur != null);
     if (!pts.length) falta(nome, mvrv);
     else { const u = pts[pts.length - 1], v0 = +u.CapMVRVCur, pu = +u.PriceUSD, dt = new Date(u.time).toLocaleDateString("pt-BR", {timeZone: "UTC"});
@@ -292,7 +293,8 @@ function montar(D){
   if (H1 && H1.length > 25) {
     // variações pelo horário (não pela posição da vela): se a fonte pular uma vela, a conta não desloca
     const ult = H1[H1.length - 1], pAt = preco || ult.c, fech = (v, t) => { let r = null; for (const k of v) { if (k.t + (v === H1 ? 36e5 : DIA) <= t + 1) r = k.c; else break; } return r; };
-    const fim = ult.t + 36e5, vh = h => { const c = fech(H1, fim - h * 36e5); return c ? pc((pAt / c - 1) * 100, 2) : "—"; };
+    // janela medida a partir de AGORA: "4h" = preço de fechamento mais recente de pelo menos 4h atrás (não 3h e pouco)
+    const fim = Math.min(agora, ult.t + 36e5), vh = h => { const c = fech(H1, fim - h * 36e5); return c ? pc((pAt / c - 1) * 100, 2) : "—"; };
     const vd = d => { const c = DT && fech(DT, fim - d * DIA); return c ? pc((pAt / c - 1) * 100, 1) : "—"; };
     const v24 = H1.filter(k => k.t >= fim - 24 * 36e5);
     L.push(`- Variação: 1h ${vh(1)} · 4h ${vh(4)} · 24h ${vh(24)}` + (DT && DT.length > 31 ? ` · 7 dias ${vd(7)} · 30 dias ${vd(30)}` : ""));
