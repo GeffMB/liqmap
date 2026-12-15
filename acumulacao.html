@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acumulação — LiqMap</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg?v=2">
+<style>
+:root{
+  --bg:#ffffff;--panel:#ffffff;--panel2:#f0f3fa;--line:#e0e3eb;--hover:#f0f3fa;
+  --txt:#131722;--sub:#787b86;--up:#089981;--down:#f23645;--accent:#2962ff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Segoe UI",sans-serif}
+.top{display:flex;align-items:center;gap:2px;height:44px;padding:0 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;overflow-x:auto;scrollbar-width:none}
+.marca{font-weight:700;letter-spacing:.2px;padding:0 10px 0 4px;white-space:nowrap;color:var(--txt);text-decoration:none}
+.marca span{color:var(--accent)}
+.marca .logo{width:20px;height:20px;vertical-align:-4px;margin-right:6px;border-radius:5px}
+.sep{width:1px;height:24px;background:var(--line);margin:0 6px;flex:0 0 auto}
+.btn{background:transparent;border:0;border-radius:4px;padding:6px 8px;cursor:pointer;white-space:nowrap;text-decoration:none;color:var(--txt);font:inherit}
+.btn:hover{background:var(--hover)}
+.btn.ativo{color:var(--accent);font-weight:600}
+.status{color:var(--sub);font-size:12px;white-space:nowrap}
+.conteudo{max-width:1300px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:15px;margin:26px 0 10px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+h2 small{font-weight:400;color:var(--sub);font-size:12px}
+.sub{color:var(--sub);font-size:12.5px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:16px}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card .k{color:var(--sub);font-size:12px}
+.card .v{font-size:22px;font-weight:600;margin:2px 0 6px;font-variant-numeric:tabular-nums}
+.card .linha{display:flex;justify-content:space-between;font-size:12.5px;font-variant-numeric:tabular-nums;padding:2px 0}
+.card .linha span:first-child{color:var(--sub)}
+.tabela{border:1px solid var(--line);border-radius:10px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;min-width:620px}
+th{font-weight:500;color:var(--sub);text-align:right;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none}
+th:first-child,td:first-child{text-align:left}
+th.ord::after{content:" ▼";font-size:9px}
+th.ord.asc::after{content:" ▲"}
+td{padding:11px 14px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-size:13.5px}
+tr:last-child td{border-bottom:0}
+tr:hover td{background:#fafbfd}
+td.nome{display:flex;align-items:center;gap:10px;font-weight:500}
+td.nome img{width:22px;height:22px;border-radius:50%}
+td.nome .n{color:var(--sub);font-weight:400;width:18px;text-align:right}
+td.nome small{color:var(--sub);font-weight:400}
+.up{color:var(--up)}.down{color:var(--down)}.k{color:var(--sub)}
+.grafico{border:1px solid var(--line);border-radius:10px;padding:10px;position:relative;height:240px}
+.grafico canvas{width:100%;height:100%;display:block}
+.abas{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.abas button{border:0;background:transparent;padding:5px 12px;cursor:pointer;font:inherit;color:var(--sub)}
+.abas button.on{background:var(--accent);color:#fff}
+.nota{color:var(--sub);font-size:12px;line-height:1.6;margin-top:10px}
+.dica{position:absolute;pointer-events:none;background:#fff;border:1px solid #d1d4dc;border-radius:6px;padding:5px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;white-space:nowrap}
+@media (max-width:760px){ .top .status{display:none} h1{font-size:17px} .conteudo{padding:12px 8px 30px} }
+.grafico{height:460px}
+.legenda{display:flex;gap:16px;flex-wrap:wrap;color:var(--sub);font-size:12px;margin:6px 0 10px;align-items:center}
+.legenda i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legenda label{display:flex;gap:5px;align-items:center;cursor:pointer;color:var(--txt)}
+.resumo{background:#f0f3fa;border:1px solid #dfe4f0;border-radius:10px;padding:14px 18px;margin:12px 0 16px;font-size:14px;line-height:1.65;color:#131722}
+.resumo h3{margin:0 0 6px;font-size:15px}.resumo ul{margin:6px 0 0;padding-left:20px}.resumo li{margin:3px 0}
+table.mini{min-width:0;font-size:12.5px}table.mini td,table.mini th{padding:6px 10px;font-size:12.5px;text-align:right}table.mini td:first-child,table.mini th:first-child{text-align:left}
+</style>
+</head>
+<body>
+<div class="top">
+  <a class="marca" href="./"><img src="logo.svg?v=2" alt="" class="logo">Liq<span>Map</span></a>
+  <div class="sep"></div>
+  <a class="btn" href="./">Gráfico</a>
+  <a class="btn" href="fundo.html">Painel de fundo</a>
+  <a class="btn" href="futuros.html">Futuros</a>
+  <a class="btn" href="heatmap.html">Heatmap do livro</a>
+  <a class="btn" href="ordens-hl.html">Ordens HL</a>
+  <a class="btn" href="carteiras.html">Carteiras</a>
+  <a class="btn" href="retornos.html">Retornos</a>
+  <a class="btn" href="livro.html">Livro de ofertas</a>
+  <a class="btn" href="fluxos.html">Fluxos</a>
+  <a class="btn" href="medo.html">Medo e Ganância</a>
+  <a class="btn" href="urpd.html">URPD</a>
+  <a class="btn ativo" href="acumulacao.html">Acumulação</a>
+  <span style="flex:1"></span>
+  <span class="status" id="status">carregando…</span>
+</div>
+<div class="conteudo">
+  <h1>Acumulação — grandes carteiras comprando ou vendendo BTC</h1>
+  <div class="sub">Quantos BTC entraram (ou saíram) nos últimos 30 dias em carteiras com 10 a 10 mil BTC — baleias e investidores grandes — e nos ETFs. Versão gratuita e diária, inspirada no “Demand from Accumulator Addresses” da CryptoQuant (que usa uma classificação paga, endereço por endereço).</div>
+  <div class="resumo" id="resumo"></div>
+  <div class="cards" id="cards"></div>
+  <h2>Variação de 30 dias <small id="info"></small>
+    <span class="abas" id="abas"><button data-v="183">6 meses</button><button data-v="365" class="on">1 ano</button><button data-v="730">2 anos</button><button data-v="0">Tudo (4 anos)</button></span></h2>
+  <div class="legenda">
+    <span><i style="background:#7e57c2"></i>Grandes carteiras (10–10 mil BTC), variação de 30 dias</span>
+    <span><i style="background:transparent;border-top:2px dashed #ff9800;height:0;border-radius:0"></i>Média de 30 dias</span>
+    <span><i style="background:transparent;border-top:2px solid #131722;height:0;border-radius:0"></i>Preço do BTC (escala log, à esquerda)</span>
+    <label><input type="checkbox" id="cEtf" checked> <i style="background:transparent;border-top:2px solid #00a3ff;height:0;border-radius:0"></i>ETFs</label>
+    <label><input type="checkbox" id="cGig"> incluir carteiras de 10 mil+ BTC (corretoras e custódia)</label>
+  </div>
+  <div class="grafico" id="graf"><canvas id="cv"></canvas><div class="dica" id="dica"></div></div>
+  <h2>Por tamanho de carteira <small>BTC que entraram (+) ou saíram (−) de cada faixa</small></h2>
+  <div class="tabela"><table class="mini" id="tab"></table></div>
+  <h2>Como ler</h2>
+  <p class="nota"><b>Barras roxas para cima</b> = grandes carteiras juntando BTC nos últimos 30 dias (acumulação). <b>Para baixo</b> = elas estão diminuindo (venda ou distribuição).
+    O sinal que a CryptoQuant usa: <b>barras acima da média de 30 dias (linha laranja)</b> = acumulação acelerando, historicamente comum perto de fundos e antes de altas; abaixo da média = perdendo força.
+    A linha azul mostra os ETFs à vista dos EUA (BTC que entraram ou saíram dos fundos em 30 dias).</p>
+  <p class="nota"><b>Limitações:</b> esta versão conta saldo por faixa de carteira, não “quem nunca vendeu”. Quando uma corretora ou custodiante reorganiza moedas entre carteiras, o BTC pode “pular” de uma faixa para outra sem ninguém ter comprado — por isso as carteiras de mais de 10 mil BTC (quase todas de corretoras e custódia, inclusive dos ETFs) ficam fora da soma por padrão. Uma carteira que passa de 9.999 para 10.001 BTC também muda de faixa. Use junto com a demanda aparente (página Fluxos) e o fluxo das corretoras.
+    Fonte: BGeometrics (bitcoin-data.com, gratuito, atualizado 1 vez por dia, últimos 4 anos) e CoinMetrics (preço). Os números não batem com os da CryptoQuant, que usa outra metodologia.</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const usd = x => "$" + Math.round(x).toLocaleString("pt-BR");
+const n0 = x => Math.round(x).toLocaleString("pt-BR");
+const btcS = x => (x > 0 ? "+" : x < 0 ? "−" : "") + (Math.abs(x) >= 1e6 ? (Math.abs(x) / 1e6).toFixed(2).replace(".", ",") + " mi" : n0(Math.abs(x))) + " BTC";
+const dataBR = d => d.split("-").reverse().join("/");
+let A = null, janela = 365, D = [];
+// preenche dias sem valor (ETF não tem dado em fim de semana) com o último conhecido
+function preparar(){
+  const s = A.serie, ult = [null, null, null, null, null, null, null];
+  const linhas = s.map(x => x.map((v, j) => { if (j && v != null) ult[j] = v; return j ? (v != null ? v : ult[j]) : v; }));
+  const gig = $("cGig").checked;
+  D = linhas.map((x, i) => {
+    const soma = x[1] + x[2] + x[3] + (gig ? x[4] : 0);
+    return {d: x[0], soma, c: [x[1], x[2], x[3], x[4]], etf: x[5], preco: x[6]};
+  });
+  D.forEach((x, i) => {
+    const a = D[i - 30];
+    x.v30 = a ? x.soma - a.soma : null;
+    x.e30 = a && x.etf != null && a.etf != null ? x.etf - a.etf : null;
+  });
+  D.forEach((x, i) => { const w = D.slice(Math.max(0, i - 29), i + 1).map(q => q.v30).filter(v => v != null); x.m30 = w.length >= 20 ? w.reduce((a, b) => a + b, 0) / w.length : null; });
+}
+async function carregar(){
+  try {
+    A = await fetch("acumulacao.json?v=" + Math.floor(Date.now() / 36e5)).then(r => r.json());
+    $("status").textContent = "dados até " + dataBR(A.serie[A.serie.length - 1][0]) + " · atualiza 1 vez por dia";
+    tudo();
+  } catch (e) { $("status").textContent = "dados indisponíveis agora"; console.error(e); }
+}
+function tudo(){ preparar(); resumo(); cartoes(); tabela(); desenhar(); }
+function resumo(){
+  const u = D[D.length - 1], u7 = D[D.length - 8], v = u.v30, m = u.m30;
+  const ano = D.slice(-365).map(x => x.v30).filter(x => x != null), mx = Math.max(...ano), mn = Math.min(...ano);
+  const L = [];
+  L.push(`Nos últimos 30 dias, as grandes carteiras ${v >= 0 ? "<b>juntaram</b>" : "<b>diminuíram</b>"} <b>${btcS(v)}</b> (${dataBR(u.d)}). ${v >= 0 ? "Isso é acumulação." : "Isso é distribuição: estão saindo mais BTC do que entrando nessas carteiras."}`);
+  if (m != null) L.push(v > m ? `Está <b>acima da média de 30 dias</b> (${btcS(m)}): o ritmo ${v >= 0 ? "de compra" : "de saída"} está ${v >= 0 ? "<b>acelerando</b> — sinal construtivo, comum perto de fundos" : "<b>diminuindo</b> — a venda está perdendo força"}.`
+    : `Está <b>abaixo da média de 30 dias</b> (${btcS(m)}): ${v >= 0 ? "ainda acumulando, mas <b>mais devagar</b>" : "<b>a saída está acelerando</b> — sinal de fraqueza"}.`);
+  L.push(`Na última semana a variação de 30 dias foi de ${btcS(u7.v30)} para ${btcS(v)} (${v - u7.v30 >= 0 ? "melhorando" : "piorando"}). Faixa do último ano: de ${btcS(mn)} a ${btcS(mx)}.`);
+  if (u.e30 != null) L.push(`ETFs à vista: ${btcS(u.e30)} em 30 dias ${u.e30 >= 0 ? "(fundos comprando)" : "(fundos vendendo)"}.`);
+  const c = D[D.length - 31], dg = u.c[3] - c.c[3], d100 = u.c[1] - c.c[1];
+  if (Math.abs(dg) > 50000 && Math.sign(dg) !== Math.sign(d100)) L.push(`⚠️ As carteiras de 10 mil+ BTC (corretoras/custódia) andaram ${btcS(dg)} enquanto as de 100–1 mil andaram ${btcS(d100)}: parte do movimento pode ser <b>reorganização de carteiras</b> (moedas trocando de faixa), não compra ou venda real.`);
+  $("resumo").innerHTML = "<h3>Leitura de hoje</h3><ul>" + L.map(x => "<li>" + x + "</li>").join("") + "</ul>";
+}
+function cartoes(){
+  const u = D[D.length - 1], card = (k, v, extra) => `<div class="card"><div class="k">${k}</div><div class="v ${v.startsWith("+") ? "up" : v.startsWith("−") ? "down" : ""}">${v}</div>${extra || ""}</div>`;
+  const dd = n => u.soma - D[D.length - 1 - n].soma;
+  $("cards").innerHTML =
+    card("Grandes carteiras · 30 dias", btcS(u.v30), `<div class="linha"><span>média de 30 dias</span><b>${u.m30 != null ? btcS(u.m30) : "—"}</b></div><div class="linha"><span>sinal</span><b class="${u.v30 > u.m30 ? "up" : "down"}">${u.v30 > u.m30 ? "acima da média" : "abaixo da média"}</b></div>`) +
+    card("Grandes carteiras · 7 dias", btcS(dd(7)), `<div class="linha"><span>90 dias</span><b>${btcS(dd(90))}</b></div>`) +
+    card("ETFs à vista · 30 dias", u.e30 != null ? btcS(u.e30) : "—", `<div class="linha"><span>total nos ETFs</span><b>${u.etf ? (u.etf / 1e6).toFixed(2).replace(".", ",") + " mi BTC" : "—"}</b></div>`) +
+    card("Saldo das grandes carteiras", (u.soma / 1e6).toFixed(2).replace(".", ",") + " mi BTC", `<div class="linha"><span>BTC a</span><b>${u.preco ? usd(u.preco) : "—"}</b></div>`);
+}
+function tabela(){
+  const nomes = ["10–100 BTC", "100–1 mil BTC", "1 mil–10 mil BTC", "10 mil+ BTC (corretoras/custódia)"], u = D[D.length - 1];
+  const p = n => D[D.length - 1 - n];
+  const cel = v => `<td class="${v >= 0 ? "up" : "down"}">${btcS(v)}</td>`;
+  $("tab").innerHTML = "<tr><th>Faixa de saldo</th><th>7 dias</th><th>30 dias</th><th>90 dias</th><th>Saldo atual</th></tr>" +
+    nomes.map((nm, j) => `<tr><td>${nm}</td>${cel(u.c[j] - p(7).c[j])}${cel(u.c[j] - p(30).c[j])}${cel(u.c[j] - p(90).c[j])}<td>${(u.c[j] / 1e6).toFixed(2).replace(".", ",")} mi</td></tr>`).join("") +
+    `<tr><td>ETFs à vista (EUA)</td>${cel(u.etf - p(7).etf)}${cel(u.etf - p(30).etf)}${cel(u.etf - p(90).etf)}<td>${(u.etf / 1e6).toFixed(2).replace(".", ",")} mi</td></tr>`;
+}
+function desenhar(){
+  const cv = $("cv"), box = $("graf"), dpr = window.devicePixelRatio || 1, W = box.clientWidth - 20, H = box.clientHeight - 20;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const F = (janela ? D.slice(-janela) : D).filter(x => x.v30 != null), etf = $("cEtf").checked;
+  const esq = 62, dir = 70, topo = 12, base = 24, w = W - esq - dir, h = H - topo - base;
+  const vals = F.flatMap(x => [x.v30, x.m30, etf ? x.e30 : null]).filter(v => v != null);
+  const mx = Math.max(...vals.map(Math.abs)) * 1.1 || 1;
+  const zero = topo + h * 0.6, y = v => zero - v / mx * (h * 0.4);   // barras: faixa de baixo do gráfico
+  const ps = F.map(x => x.preco).filter(Boolean), pmin = Math.log(Math.min(...ps)) - 0.05, pmax = Math.log(Math.max(...ps)) + 0.05;
+  const yp = p => topo + (1 - (Math.log(p) - pmin) / (pmax - pmin)) * h * 0.95;
+  const x = i => esq + (i + 0.5) / F.length * w, bw = Math.max(1, w / F.length - (F.length < 250 ? 1 : 0));
+  g.font = "11px -apple-system,Segoe UI,sans-serif";
+  // grade das barras (direita) e do preço (esquerda)
+  for (const k of [-1, -0.5, 0, 0.5, 1]) { const v = k * mx / 1.1, Y = y(v); if (Y < topo || Y > topo + h) continue; g.strokeStyle = k ? "#eef0f4" : "#b2b5be"; g.beginPath(); g.moveTo(esq, Y); g.lineTo(esq + w, Y); g.stroke(); g.fillStyle = "#787b86"; g.fillText(btcS(v).replace(" BTC", ""), esq + w + 6, Y + 4); }
+  const passosP = [1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5].filter(p => Math.log(p) > pmin && Math.log(p) < pmax);
+  for (const p of passosP) { g.fillStyle = "#787b86"; g.fillText(p >= 1e3 ? (p / 1e3) + " mil" : String(p), 6, yp(p) + 4); }
+  F.forEach((q, i) => { g.fillStyle = q.v30 >= 0 ? "rgba(126,87,194,.85)" : "rgba(126,87,194,.45)"; g.fillRect(x(i) - bw / 2, Math.min(y(q.v30), zero), bw, Math.abs(zero - y(q.v30))); });
+  const linha = (vf, cor, larg, tr) => { g.strokeStyle = cor; g.lineWidth = larg; g.setLineDash(tr || []); g.beginPath(); let ini = false; F.forEach((q, i) => { const v = vf(q); if (v == null) { ini = false; return; } const Y = v; ini ? g.lineTo(x(i), Y) : g.moveTo(x(i), Y); ini = true; }); g.stroke(); g.setLineDash([]); g.lineWidth = 1; };
+  linha(q => q.m30 != null ? y(q.m30) : null, "#ff9800", 2, [5, 3]);
+  if (etf) linha(q => q.e30 != null ? y(q.e30) : null, "#00a3ff", 1.5);
+  linha(q => q.preco ? yp(q.preco) : null, "#131722", 1.6);
+  g.fillStyle = "#787b86"; const passo = Math.max(1, Math.ceil(F.length / 9));
+  F.forEach((q, i) => { if (i % passo) return; g.fillText(q.d.slice(5, 7) + "/" + q.d.slice(2, 4), x(i) - 14, H - 6); });
+  $("info").textContent = `${dataBR(F[0].d)} a ${dataBR(F[F.length - 1].d)}`;
+  cv.onmousemove = ev => { const r = cv.getBoundingClientRect(), i = Math.floor((ev.clientX - r.left - esq) / w * F.length), q = F[i], d = $("dica"); if (!q) { d.style.display = "none"; return; }
+    d.style.display = "block"; d.innerHTML = `<b>${dataBR(q.d)}</b><br>Grandes carteiras, 30 dias: <b class="${q.v30 >= 0 ? "up" : "down"}">${btcS(q.v30)}</b><br>Média de 30 dias: ${q.m30 != null ? btcS(q.m30) : "—"}` + (q.e30 != null ? `<br>ETFs, 30 dias: ${btcS(q.e30)}` : "") + (q.preco ? `<br>BTC: ${usd(q.preco)}` : "");
+    d.style.left = Math.min(ev.clientX - r.left + 16, W - 230) + "px"; d.style.top = "12px"; };
+  cv.onmouseleave = () => { $("dica").style.display = "none"; };
+}
+document.querySelectorAll("#abas button").forEach(b => b.onclick = () => { janela = +b.dataset.v; document.querySelectorAll("#abas button").forEach(x => x.classList.toggle("on", x === b)); if (A) desenhar(); });
+$("cEtf").onchange = () => A && desenhar();
+$("cGig").onchange = () => A && tudo();
+window.addEventListener("resize", () => { if (A) desenhar(); });
+carregar(); setInterval(carregar, 60 * 60e3);
+</script>
+</body>
+</html>

@@ -60,7 +60,8 @@ def main():
             print(ep, len(dados[nome]), "dias; campos", chaves[nome], "último", max(dados[nome]) if dados[nome] else "—")
         except Exception as e:
             print(ep, "falhou:", e)
-            dados[nome] = (atual.get("bruto") or {}).get(nome, {})   # mantém o anterior se uma série falhar
+            col = [n for n, _ in SERIES].index(nome) + 1   # mantém o anterior se uma série falhar
+            dados[nome] = {x[0]: x[col] for x in atual.get("serie", []) if x[col] is not None}
         time.sleep(3)
     if not dados.get("c10"):
         print("sem dados das faixas de saldo; mantendo o arquivo anterior")
@@ -78,8 +79,7 @@ def main():
     serie = [[d, r(dados["c10"].get(d)), r(dados["c100"].get(d)), r(dados["c1k"].get(d)), r(dados["c10k"].get(d)),
               r(dados["etf"].get(d)), round(preco[d], 2) if d in preco else None] for d in dias]
     json.dump({"atualizado": int(time.time()), "fonte": "BGeometrics (bitcoin-data.com) + CoinMetrics Community",
-               "colunas": ["data", "10-100", "100-1mil", "1mil-10mil", "10mil+", "etf", "preco"], "serie": serie,
-               "bruto": {k: v for k, v in dados.items()}}, open(ARQ, "w", encoding="utf-8"), separators=(",", ":"))
+               "colunas": ["data", "10-100", "100-1mil", "1mil-10mil", "10mil+", "etf", "preco"], "serie": serie}, open(ARQ, "w", encoding="utf-8"), separators=(",", ":"))
     print("acumulacao.json:", len(serie), "dias, de", dias[0], "a", dias[-1])
 
 
