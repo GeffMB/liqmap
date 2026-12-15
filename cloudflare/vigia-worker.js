@@ -498,7 +498,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 32, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 33, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -516,7 +516,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 32, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 33, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -1019,6 +1019,8 @@ async function textoRelatorio(m, dados, bot, extra = null){
   if (dz) notas.push("velas, tendência, níveis, fluxo, open interest e funding dos futuros da Binance pela Coinalyze", "top traders e basis exatos da Binance só no relatório do site (a Binance bloqueia o servidor do bot)");
   else notas.push("sem dados de futuros agora: preço, tendência e níveis do mercado à vista da Binance");
   if (!fluxoSpot) notas.push("a Binance à vista bloqueou o servidor agora: semanal, livro e retornos pela OKX/Kraken, e sem o fluxo spot × futuros (seção 5)");
+  // preço do BTC para o URPD: se a Binance/OKX não responderem, o da Hyperliquid (a conferência já buscou: não gasta consulta)
+  const pBtcHL = m !== "BTC" && !btcJ ? await pega(hlCtx()).then(c => c && c.BTC ? +c.BTC.markPx : null) : null;
   // com a Binance à vista bloqueada, o preço à vista é o da Kraken buscado agora pela conferência (o mesmo da seção 10)
   const spotR = (bnBloq || !spot) && sf && sf.preco && sf.preco.kraken ? sf.preco.kraken : spot;
   const D = {origem: "bot", base: m, simb: s, agora, preco, spot: spotR, basis: fut && spotR ? (fut / spotR - 1) * 100 : null, notas,
@@ -1028,7 +1030,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
     funding: dz && dz.fAt != null ? {atual: fundPct(dz.fAt), med3: dz.fH && dz.fH.length ? fundPct(dz.fH.reduce((a, x) => a + +x.c, 0) / dz.fH.length) : null} : null,
     ls: lsU ? {ratio: +lsU.r, pct: +lsU.l} : null, top: null, bal: bal && bal.media ? bal : null, hl,
     oiPer: dz ? (() => { try { return linhasOIcorretoras(dz.oiA, dz.mk, dz.M5, bot && bot.oiR && bot.oiR[m], m); } catch (e) { return null; } })() : null,
-    urpd, pBtc: m === "BTC" ? preco : btcJ ? +btcJ.price : null,
+    urpd, pBtc: m === "BTC" ? preco : btcJ ? +btcJ.price : pBtcHL,
     linhas: hs.map(d => ({p: d.pts[0].p, alerta: d.alerta, nota: d.nota})), zonas: ds.filter(d => d.tipo === "zonaLiq" || d.tipo === "retangulo").length,
     usarMapa, mapa: mapaG ? {shorts: mapaG.acima.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), longs: mapaG.abaixo.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), acima5: mapaG.acima5, fonte: "gate"} : null,
     ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex};
