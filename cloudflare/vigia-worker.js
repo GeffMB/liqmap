@@ -498,7 +498,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 33, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 34, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -516,7 +516,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 33, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 34, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -943,7 +943,8 @@ async function textoRelatorio(m, dados, bot, extra = null){
   // mapa primeiro: é das partes mais importantes e não pode ficar de fora pelo limite de consultas do Cloudflare
   let cfg0 = {}; try { cfg0 = JSON.parse((dados && dados.liqmap2) || "{}"); } catch (e) {}
   // se a Gate recusar agora, usa o último mapa bom desta moeda (até 45 min) guardado na memória do Worker
-  const mapaP = cfg0.relMapa !== false && MOEDAS_LIQ.includes(m) ? pega(textoMapa(m, true)).then(x => {
+  let mapaErro = null;
+  const mapaP = cfg0.relMapa !== false && MOEDAS_LIQ.includes(m) ? textoMapa(m, true).catch(e => { mapaErro = String(e && e.message || e).slice(0, 80); return null; }).then(x => {
     if (x) { ULT_MAPA[m] = {t: Date.now(), x}; return x; }
     const u = ULT_MAPA[m]; return u && Date.now() - u.t < 45 * 60e3 ? Object.assign({}, u.x, {velhoMin: Math.round((Date.now() - u.t) / 60e3)}) : null; }) : Promise.resolve(null);
   // derivativos da Binance pela Coinalyze
@@ -1035,6 +1036,9 @@ async function textoRelatorio(m, dados, bot, extra = null){
     usarMapa, mapa: mapaG ? {shorts: mapaG.acima.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), longs: mapaG.abaixo.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), acima5: mapaG.acima5, fonte: "gate"} : null,
     ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex};
   let {texto, snap} = RelCore.montar(D);
+  if (!mapaG && mapaErro) texto = texto.replace("- mapa indisponível agora", `- mapa indisponível agora (${mapaErro})`);
+  // diagnóstico: quantas consultas o relatório gastou do limite do Cloudflare (para saber se algo ficou de fora por isso)
+  if (ORC) texto = texto.replace("Observação: estimativas", `Diagnóstico do bot: ${ORC.n} de ${ORC.max} consultas usadas` + (ORC.pulados ? `, ${ORC.pulados} puladas pelo limite do Cloudflare (partes "indisponível" podem ser por isso)` : ", nenhuma pulada pelo limite") + ".\n\nObservação: estimativas");
   if (mapaG && mapaG.velhoMin) texto = texto.replace("4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias)", `4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias — mapa de ${mapaG.velhoMin} min atrás: a Gate recusou o servidor agora)`);
   if (Date.now() < BN_BLOQ_ATE) texto = texto.replace("- Binance à vista: até", "- OKX à vista (a Binance bloqueou o servidor do bot agora): até").replace(/à vista na Binance\)/g, "à vista na Kraken, meses montados com as velas semanais)");
   if (mapaRel && snap.preco && extra && extra.env) { try { mapaRel[s] = snap; await gh(extra.env, "/gists/" + extra.b.gid, {method: "PATCH", body: {files: {[ARQ_REL]: {content: JSON.stringify(mapaRel)}}}}); } catch (e) { console.log("6c", e.message); } }
