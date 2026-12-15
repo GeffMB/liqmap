@@ -147,13 +147,19 @@ async function spotAlternativo(U){
   const okxK = async () => { const bar = {"1h": "1H", "4h": "4H", "1d": "1Dutc", "1w": "1Wutc", "1M": "1Mutc"}[iv] || iv;
     const j = await J(`https://www.okx.com/api/v5/market/${iv === "1M" ? "history-candles" : "candles"}?instId=${okx}&bar=${bar}&limit=${iv === "1M" ? 100 : 300}`);
     return j.data.slice().reverse().map(x => [+x[0], x[1], x[2], x[3], x[4], x[5], +x[0] + dur - 1, x[7], 0, null, null, "0"]); };
-  const krK = async () => { const iK = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440, "1w": 10080}[iv]; if (!iK) throw new Error("intervalo");
+  const krK = async () => { const iK = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440, "1w": 10080, "1M": 10080}[iv]; if (!iK) throw new Error("intervalo");
     const j = await J(`https://api.kraken.com/0/public/OHLC?pair=${base === "BTC" ? "XBT" : base}USD&interval=${iK}`);
     if (j.error && j.error.length) throw new Error(j.error[0]);
     const k = Object.entries(j.result).find(([n]) => n !== "last")[1];
+    if (iv === "1M") {   // mês montado com as velas semanais (que o relatório já buscou: não gasta consulta nova)
+      const ms = new Map(); for (const x of k) { const d = new Date(x[0] * 1000), ch = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+        const m = ms.get(ch); if (!m) ms.set(ch, [ch, x[1], x[2], x[3], x[4], +x[6], ch + dur - 1, +x[6] * +x[5], 0, null, null, "0"]);
+        else { m[2] = String(Math.max(+m[2], +x[2])); m[3] = String(Math.min(+m[3], +x[3])); m[4] = x[4]; m[5] += +x[6]; m[7] += +x[6] * +x[5]; } }
+      return [...ms.values()].slice(1);   // o 1º mês pode estar incompleto
+    }
     return k.map(x => [x[0] * 1000, x[1], x[2], x[3], x[4], x[6], x[0] * 1000 + dur - 1, String(+x[6] * +x[5]), x[7], null, null, "0"]); };
   // OKX entrega até 300 velas; quando o pedido é maior (semanal, 1h longo), a Kraken (até 720) vem primeiro
-  const ordem = lim > 300 && iv !== "1M" ? [krK, okxK] : [okxK, krK];
+  const ordem = lim > 300 ? [krK, okxK] : [okxK, krK];
   for (const f of ordem) { try { const v = await f(); if (v && v.length) return v.slice(-lim); } catch (e) {} }
   return null;
 }
@@ -437,7 +443,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 23, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 24, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -455,7 +461,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 23, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 24, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -953,7 +959,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
     usarMapa, mapa: mapaG ? {shorts: mapaG.acima.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), longs: mapaG.abaixo.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), acima5: mapaG.acima5, fonte: "gate"} : null,
     ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex};
   let {texto, snap} = RelCore.montar(D);
-  if (Date.now() < BN_BLOQ_ATE) texto = texto.replace("- Binance à vista: até", "- OKX à vista (a Binance bloqueou o servidor do bot agora): até").replace(/à vista na Binance\)/g, "à vista na OKX)");
+  if (Date.now() < BN_BLOQ_ATE) texto = texto.replace("- Binance à vista: até", "- OKX à vista (a Binance bloqueou o servidor do bot agora): até").replace(/à vista na Binance\)/g, "à vista na Kraken, meses montados com as velas semanais)");
   if (mapaRel && snap.preco && extra && extra.env) { try { mapaRel[s] = snap; await gh(extra.env, "/gists/" + extra.b.gid, {method: "PATCH", body: {files: {[ARQ_REL]: {content: JSON.stringify(mapaRel)}}}}); } catch (e) { console.log("6c", e.message); } }
   return texto;
 }
