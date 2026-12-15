@@ -186,7 +186,7 @@ async function spotAlternativo(U){
   const J = async x => { const r = await fetchOrc(x); if (!r.ok) throw new Error(r.status); return r.json(); };
   if (p.endsWith("/ticker/price")) {   // preço à vista atual pela OKX (a vela semanal da Kraken fica guardada 30 min e o preço sairia velho)
     try { const j = await J(`https://www.okx.com/api/v5/market/ticker?instId=${okx}`); if (j.data && j.data[0]) return {symbol: sym, price: j.data[0].last}; } catch (e) {}
-    const j = await J(`https://api.kraken.com/0/public/OHLC?pair=${base === "BTC" ? "XBT" : base}USD&interval=10080`); const k = Object.entries(j.result).find(([n]) => n !== "last")[1]; return {symbol: sym, price: k[k.length - 1][4]}; }
+    return null; }   // sem preço velho: o relatório usa o preço da Kraken da conferência
   if (p.endsWith("/depth")) { const d = (await J(`https://www.okx.com/api/v5/market/books-full?instId=${okx}&sz=5000`)).data[0]; return {bids: d.bids.map(x => [x[0], x[1]]), asks: d.asks.map(x => [x[0], x[1]])}; }
   if (!p.endsWith("/klines")) return null;
   const iv = U.searchParams.get("interval"), lim = +(U.searchParams.get("limit") || 500);
@@ -498,7 +498,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 31, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 32, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -516,7 +516,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 31, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 32, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -1019,7 +1019,9 @@ async function textoRelatorio(m, dados, bot, extra = null){
   if (dz) notas.push("velas, tendência, níveis, fluxo, open interest e funding dos futuros da Binance pela Coinalyze", "top traders e basis exatos da Binance só no relatório do site (a Binance bloqueia o servidor do bot)");
   else notas.push("sem dados de futuros agora: preço, tendência e níveis do mercado à vista da Binance");
   if (!fluxoSpot) notas.push("a Binance à vista bloqueou o servidor agora: semanal, livro e retornos pela OKX/Kraken, e sem o fluxo spot × futuros (seção 5)");
-  const D = {origem: "bot", base: m, simb: s, agora, preco, spot, basis: fut && spot ? (fut / spot - 1) * 100 : null, notas,
+  // com a Binance à vista bloqueada, o preço à vista é o da Kraken buscado agora pela conferência (o mesmo da seção 10)
+  const spotR = (bnBloq || !spot) && sf && sf.preco && sf.preco.kraken ? sf.preco.kraken : spot;
+  const D = {origem: "bot", base: m, simb: s, agora, preco, spot: spotR, basis: fut && spotR ? (fut / spotR - 1) * 100 : null, notas,
     H1: temFut ? dz.H1 : SH1, H1n: temFut ? dz.H1 : SH1, H4: dz && dz.H4 && dz.H4.length >= 30 ? dz.H4 : null, D1: dz && dz.D1 && dz.D1.length >= 30 ? dz.D1 : null, D1t: dz && dz.D1 && dz.D1.length >= 200 ? dz.D1 : SD1, W1,
     SH1: dz && fluxoSpot ? SH1 : null, SD1: fluxoSpot ? SD1 : null, SH4: fluxoSpot ? SH4 : null,
     M: dz ? dz.M : null, mMin: 5, oiSerie, oiQ, mk: preco, oiD, oi24, oi24usd,
