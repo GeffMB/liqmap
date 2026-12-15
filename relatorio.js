@@ -137,7 +137,7 @@ async function gerar(){
     const sc = document.createElement("script"); sc.src = "baleias.js?v=4"; sc.onload = () => res(window.Baleias); sc.onerror = rej; document.head.append(sc); });
   const balP = ok(carregaBal.then(B => B.corretoras(s)));
   const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregaBal.then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 25000))]))) : Promise.resolve(null);
-  const spotFluxoP = Promise.all([ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1h&limit=200`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1d&limit=40`))]);
+  const spotFluxoP = Promise.all([ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1h&limit=200`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1d&limit=40`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=4h&limit=181`))]);
   const [h1, h4, d1, w1, prem, fund, oiAg, oiH, lsC, lsT, tk, spotP, fundo] = await Promise.all([
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1h&limit=500`)), ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=4h&limit=500`)),
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1d&limit=500`)), ok(J(`${spot}/api/v3/klines?symbol=${s}&interval=1w&limit=1000`)),
@@ -231,7 +231,7 @@ async function gerar(){
       L.push(`- Liquidações reais registradas pelo LiqMap em 24h (parcial, só com o site aberto): longs ${us(lo)} · shorts ${us(sh)}`); } } catch (e) {}
   // spot × futuros: quem está comprando de verdade? (mesma leitura da página Futuros → Fluxo)
   try {
-    const [sh1, sd1] = await spotFluxoP, SH1 = sh1 && kl(sh1), SD1 = sd1 && kl(sd1);
+    const [sh1, sd1, sh4] = await spotFluxoP, SH1 = sh1 && kl(sh1), SD1 = sd1 && kl(sd1), SH4 = sh4 && kl(sh4);
     if (H1 && SH1) {
       const dir = (f, sp) => f < 0 && sp < 0 ? "saída alinhada (os dois vendendo)" : f > 0 && sp > 0 ? "entrada alinhada (os dois comprando)" : f < 0 && sp > 0 ? "SPOT ABSORVENDO (futuros vendem, à vista compra → acumulação real)" : "FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)";
       const per = [["1h", saldo(H1, 1), saldo(SH1, 1)], ["4h", saldo(H1, 4), saldo(SH1, 4)], ["24h", saldo(H1, 24), saldo(SH1, 24)], ["7 dias", saldo(H1, 168), saldo(SH1, 168)]];
@@ -242,6 +242,28 @@ async function gerar(){
       if (div.length) { const [n, f, sp] = div[div.length - 1];
         L.push(`  ⚠️ DIVERGÊNCIA em ${div.map(x => x[0]).join(", ")}: ` + (sp > 0 ? `o mercado à vista COMPRA (${us(sp, true)} em ${n}) enquanto os futuros vendem (${us(f, true)}). Sinal POSITIVO: compra real absorvendo a venda alavancada — costuma aparecer em fundos/acumulação.` : `os futuros COMPRAM (${us(f, true)} em ${n}) enquanto o mercado à vista vende (${us(sp, true)}). Sinal de CUIDADO: alta sustentada só por alavancagem, sem compra real.`)); }
       else L.push("  Sem divergência entre spot e futuros nos períodos de 24h, 7 e 30 dias (os dois apontam o mesmo lado).");
+      // tamanho da venda (ou compra) recente comparado com os últimos 30 dias, em barras de 4h (como o gráfico da página Futuros)
+      if (H4 && SH4 && H4.length >= 180 && SH4.length >= 180) {
+        const net = k => 2 * k.b - k.q, F = H4.slice(-181, -1).concat(H4.slice(-1)), Sx = SH4.slice(-181);
+        const ext = (v, sinal) => { let m = null; for (const k of v) { const x = net(k); if (m == null || sinal * x > sinal * m.x) m = {x, t: k.t}; } return m; };
+        const dia = t => new Date(t).toLocaleDateString("pt-BR", {day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo"});
+        const rec = v => v.slice(-6), ant = v => v.slice(0, -6);
+        const fV = ext(rec(F), -1), sV = ext(rec(Sx), -1), fM = ext(ant(F), -1), sM = ext(ant(Sx), -1);
+        const fC = ext(rec(F), 1), sC = ext(rec(Sx), 1), fMC = ext(ant(F), 1), sMC = ext(ant(Sx), 1);
+        const pr = (a, b) => b && b.x ? Math.round(a.x / b.x * 100) : 0;
+        if (fV.x < 0 || sV.x < 0) {
+          const rf = fV.x < 0 ? pr(fV, fM) : 0, rs = sV.x < 0 ? pr(sV, sM) : 0;
+          const leitura = rf >= 40 && rs < 20 ? "venda concentrada nos futuros (varredura de alavancagem), sem pânico no à vista"
+            : rf >= 40 && rs >= 40 ? "venda forte nos dois (pânico ou capitulação de verdade)"
+            : rs >= 40 && rf < 20 ? "venda do à vista (dinheiro de verdade saindo) sem alavancagem"
+            : "vendas dentro do normal dos últimos 30 dias";
+          L.push(`  Maior venda em 4h nas últimas 24h × maior dos 30 dias: futuros ${us(Math.min(fV.x, 0), true)} (${rf}% da maior, ${us(fM.x, true)} em ${dia(fM.t)}) · à vista ${us(Math.min(sV.x, 0), true)} (${rs}% da maior, ${us(sM.x, true)} em ${dia(sM.t)}) → ${leitura}.`);
+        }
+        if (fC.x > 0 || sC.x > 0) {
+          const rf = fC.x > 0 ? pr(fC, fMC) : 0, rs = sC.x > 0 ? pr(sC, sMC) : 0;
+          if (rf >= 40 || rs >= 40) L.push(`  Maior compra em 4h nas últimas 24h × maior dos 30 dias: futuros ${us(Math.max(fC.x, 0), true)} (${rf}%) · à vista ${us(Math.max(sC.x, 0), true)} (${rs}%) → ${rs >= 40 ? "compra forte no à vista (dinheiro de verdade entrando)" : "compra puxada pelos futuros"}.`);
+        }
+      }
     }
   } catch (e) {}
   L.push("");
@@ -294,7 +316,13 @@ async function gerar(){
       L.push(`- ${nome}: preço ${pc(dp, 2)} · open interest ${pc(doi, 2)} (${us(ref ? (oiQ - ref.q) * preco : null, true)}) · agressão ${f2(vol ? comp / vol * 100 : 50, 1)}% compradora · volume ${us(vol)} → ${st}`);
     }
     if (oiD && oiD.length) { const d = oiD.map(x => +x.sumOpenInterest); pctlAlav = d.filter(x => x <= oiQ).length / d.length * 100;
-      L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${pctlAlav >= 85 ? "LOTADA (risco de cascata de liquidações)" : pctlAlav >= 50 ? "elevada" : "normal"}`); }
+      L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${pctlAlav >= 85 ? "LOTADA (risco de cascata de liquidações)" : pctlAlav >= 50 ? "elevada" : "normal"}`);
+      // em dólar (como o gráfico de 30 dias da página Futuros): quanto já limpou desde o pico e quanto falta até a mínima do período
+      const dv = oiD.map(x => ({v: +x.sumOpenInterestValue, t: +x.timestamp})).filter(x => x.v > 0);
+      if (dv.length >= 10 && mk) { const atualV = oiQ * mk, pico = dv.reduce((a, x) => x.v > a.v ? x : a), min = dv.reduce((a, x) => x.v < a.v ? x : a);
+        const dia = t => new Date(t).toLocaleDateString("pt-BR", {day: "2-digit", month: "2-digit", timeZone: "UTC"});
+        L.push(`  Open interest em dólar: ${us(atualV)} · ${pc((atualV / pico.v - 1) * 100, 1)} do pico de 30 dias (${us(pico.v)} em ${dia(pico.t)}) · ${pc((atualV / min.v - 1) * 100, 1)} da mínima de 30 dias (${us(min.v)} em ${dia(min.t)})`
+          + (atualV / min.v - 1 <= 0.05 ? " → limpeza perto da do fundo do período" : " → ainda acima da limpeza do fundo do período")); } }
     if (lsT && lsT[0]) L.push(`- Top traders comprados (por tamanho de posição): ${Math.round(+lsT[0].longAccount * 100)}%` + (lsC && lsC[0] ? ` · contas compradas: ${Math.round(+lsC[0].longAccount * 100)}%` : ""));
     // o mesmo open interest por período nas outras corretoras (Bybit, OKX, Bitget, Hyperliquid), vindo do vigia
     const sf6 = await sfP; if (sf6 && Array.isArray(sf6.oiPer) && sf6.oiPer.length) L.push(...sf6.oiPer);
@@ -348,6 +376,10 @@ async function gerar(){
       etf[nome] = s5;
       L.push(`- ETFs de ${nome} (EUA): último pregão (${dataBR(ult.data)}) ${us(ult.total * 1e6, true)} · 5 pregões ${us(s5 * 1e6, true)} (${pos} de 5 dias positivos) · 21 pregões ${us(s21 * 1e6, true)}`
         + (maior && maior[1] ? ` · maior movimento no último pregão: ${maior[0]} ${us(maior[1] * 1e6, true)}` : ""));
+      { const f5 = {}; for (const d of e.slice(-5)) for (const [f, v] of Object.entries(d.fundos || {})) if (v != null) f5[f] = (f5[f] || 0) + v;
+        const ord = Object.entries(f5).sort((a, b) => b[1] - a[1]), comp = ord[0], vend = ord[ord.length - 1];
+        if (comp && vend && (comp[1] > 0 || vend[1] < 0)) L.push(`  5 pregões por fundo: maior comprador ${comp[1] > 0 ? `${comp[0]} ${us(comp[1] * 1e6, true)}` : "nenhum"} · maior vendedor ${vend[1] < 0 ? `${vend[0]} ${us(vend[1] * 1e6, true)}` : "nenhum"}`
+          + (comp[1] > 0 && vend[1] < 0 && Math.sign(s5) !== 0 && Math.abs(s5) < Math.min(comp[1], -vend[1]) ? " → o total quase zerado esconde fundos em direções opostas" : "")); }
       const pc0 = flx[k].parcial;
       if (pc0 && pc0.data > ult.data) L.push(`  (pregão de ${dataBR(pc0.data)} ainda parcial: ${us(pc0.total * 1e6, true)} até agora, faltam ${pc0.faltam.join(", ")}; não entra nas somas)`);
     }
