@@ -310,6 +310,11 @@ button,select,input{font:inherit;color:inherit}
         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="avEvM"> Médio impacto (ISM, JOLTS…): 30 min antes</label>
         <div class="v">Chegam pelo vigia 24h, mesmo com o site fechado (precisa da sincronização ligada).</div>
       </div>
+      <div id="relCfgBox" style="margin-top:10px">
+        <b>Relatório</b>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="relMapa"> Incluir o mapa de liquidações do LiqMap (seções 4 e 10)</label>
+        <div class="v">Desligado, o relatório não traz as zonas de liquidação do LiqMap; use outro mapa (ex.: CoinAnk) para os níveis de liquidação.</div>
+      </div>
     </div>
   </div>
   <div class="sync">
@@ -882,6 +887,8 @@ for (const [id, k] of [["avEvV", "v"], ["avEvA", "a"], ["avEvR", "r"], ["avEvM",
   const c = $(id); c.checked = cfg.avEv[k] !== false;
   c.addEventListener("change", () => { cfg.avEv[k] = c.checked; salvarPrefs(); });
 }
+// relatório: incluir ou não o mapa de liquidações do LiqMap (opção ausente = ligado)
+{ const c = $("relMapa"); c.checked = cfg.relMapa !== false; c.addEventListener("change", () => { cfg.relMapa = c.checked; salvarPrefs(); }); }
 function dispararAlerta(txt){
   somAlerta();
   // o vigia 24h do Cloudflare já avisa o celular (destacado e fixado no Telegram): o site só manda se o vigia estiver parado
@@ -2851,7 +2858,7 @@ aplicarLado();
 $("bPainel").addEventListener("click", () => { cfg.lado = !cfg.lado; salvarPrefs(); aplicarLado(); });
 $("bRel").addEventListener("click", () => {
   if (window.abrirRelatorio) return window.abrirRelatorio();
-  const sc = document.createElement("script"); sc.src = "relatorio.js?v=26"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
+  const sc = document.createElement("script"); sc.src = "relatorio.js?v=27"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
 });
 $("bCheia").addEventListener("click", () => {
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});

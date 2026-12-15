@@ -207,14 +207,18 @@ async function gerar(){
   L.push("");
 
   // 4. mapa de liquidações
+  const usarMapa = typeof cfg === "undefined" || cfg.relMapa !== false;
+  let idxMapa = null;
   L.push("4) MAPA DE LIQUIDAÇÕES (estimativa do LiqMap a partir do open interest e da alavancagem)");
-  if (mapaR) {
+  if (!usarMapa) L.push("- desligado em Ajustes → Relatório: use outro mapa de liquidações (ex.: CoinAnk) para os níveis");
+  else if (mapaR) {
     const fmt = z => `${P(z.preco)} (${pc(z.dist)}) ${us(z.valor)}`;
     L.push("- Maiores zonas ACIMA do preço (liquidam SHORTS se o preço subir): " + (mapaR.shorts.filter(z => z.dist > 0 && z.dist <= 25).map(fmt).join("; ") || "nenhuma relevante até +25%"));
     L.push("- Maiores zonas ABAIXO do preço (liquidam LONGS se o preço cair): " + (mapaR.longs.filter(z => z.dist < 0 && z.dist >= -25).map(fmt).join("; ") || "nenhuma relevante até −25%"));
     L.push(mapaR.s5 + mapaR.l5 > 0
       ? `- Total estimado a até 5% do preço: shorts ${us(mapaR.s5)} acima · longs ${us(mapaR.l5)} abaixo → ${mapaR.s5 > mapaR.l5 * 1.15 ? "mais combustível para alta (short squeeze)" : mapaR.l5 > mapaR.s5 * 1.15 ? "mais combustível para queda (cascata de longs)" : "equilibrado"}`
       : "- A até 5% do preço não há zona de liquidação relevante (já foram limpas): o preço está numa área sem combustível próximo de nenhum dos lados");
+    idxMapa = L.length;
   } else L.push("- mapa ainda não calculado nesta tela (ligue o mapa de liquidação no gráfico)");
   L.push("");
 
@@ -294,6 +298,11 @@ async function gerar(){
     if (lsT && lsT[0]) L.push(`- Top traders comprados (por tamanho de posição): ${Math.round(+lsT[0].longAccount * 100)}%` + (lsC && lsC[0] ? ` · contas compradas: ${Math.round(+lsC[0].longAccount * 100)}%` : ""));
     // o mesmo open interest por período nas outras corretoras (Bybit, OKX, Bitget, Hyperliquid), vindo do vigia
     const sf6 = await sfP; if (sf6 && Array.isArray(sf6.oiPer) && sf6.oiPer.length) L.push(...sf6.oiPer);
+    // mapas divergentes: avisa na própria seção 4 (a 2ª fonte vê o combustível do outro lado)
+    if (idxMapa != null && sf6 && sf6.mapa && sf6.mapa.acima5 != null && mapaR.s5 + mapaR.l5 > 0) {
+      const ladoSite = mapaR.s5 > mapaR.l5 ? "acima" : "abaixo", lado2 = sf6.mapa.acima5 > 50 ? "acima" : "abaixo";
+      if (ladoSite !== lado2) { L.splice(idxMapa, 0, `- ⚠️ Mapas divergem: o LiqMap vê mais combustível ${ladoSite} e a 2ª fonte ${lado2} → não há ímã claro; confira num mapa externo (ex.: CoinAnk) antes de usar estas zonas.`); idxMapa = null; }
+    }
     L.push("");
   }
 
@@ -434,7 +443,7 @@ async function gerar(){
     // em dólar também: a 2ª fonte (Coinalyze) soma em dólar, então a comparação tem de ser na mesma unidade
     const oi24usd = oiAg && oiH && oiH.length && +oiH[0].sumOpenInterestValue && preco ? (+oiAg.openInterest * preco / +oiH[0].sumOpenInterestValue - 1) * 100 : null;
     const fundoN = fundo && fundo.out ? fundo.out.filter(x => x.st === 2).length : null, fundoT = fundo && fundo.out ? fundo.out.length : 10;
-    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, oi24usd, lq, mapa: mapaR, fundoN, fundoT}));
+    L.push(...secaoConferencia(await sfP, {preco, fund: fundM, oi24, oi24usd, lq, mapa: usarMapa ? mapaR : null, fundoN, fundoT}));
   } catch (e) { L.push("10) CONFERÊNCIA COM SEGUNDA FONTE: erro (" + e.message + ")"); }
   L.push("");
   L.push("Observação: estimativas e indicadores técnicos; não é recomendação de investimento.");
