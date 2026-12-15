@@ -18,7 +18,7 @@ const ok = p => p.catch(() => null);
 const kl = k => k.map(x => ({t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], q: +x[7], b: +x[10]}));
 function carregar(src, global){ return new Promise((res, rej) => { if (window[global]) return res(window[global]);
   const sc = document.createElement("script"); sc.src = src; sc.onload = () => res(window[global]); sc.onerror = () => rej(new Error("não carregou " + src)); document.head.append(sc); }); }
-const coreP = () => carregar("relatorio-core.js?v=4", "RelCore");
+const coreP = () => carregar("relatorio-core.js?v=5", "RelCore");
 
 // ---------- segunda fonte: os mesmos números por outras corretoras (via vigia do Cloudflare + Coinalyze) ----------
 const URL_VIGIA = "https://liqmap-vigia.gefersonmarques.workers.dev";
@@ -58,6 +58,7 @@ async function gerar(){
   const nuvemP = lerUltNuvem();   // em paralelo com o resto dos dados
   const sfP = segundaFonte(base).catch(e => ({erro: e.message}));
   const fapi = "https://fapi.binance.com", spot = "https://data-api.binance.vision";
+  const acumP = ok(J("acumulacao.json?t=" + Math.floor(Date.now() / 36e5)));
   const flxP = ok(J("fluxos.json?t=" + Math.floor(Date.now() / 6e5)));
   const balP = ok(carregar("baleias.js?v=4", "Baleias").then(B => B.corretoras(s)));
   const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregar("baleias.js?v=4", "Baleias").then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 25000))]))) : Promise.resolve(null);
@@ -83,7 +84,7 @@ async function gerar(){
   const mapaR = mapa && mapa.shorts && (!mapa.simb || mapa.simb === s) ? mapa : null;
   const exP = RC.extras({simb: s, base, preco, carteiras: cart});
   const mk = prem ? +prem.markPrice : null, ix = prem ? +prem.indexPrice : null, oiQ = oiAg ? +oiAg.openInterest : null;
-  const [bal, hl0, flx, fundo, ex, sf, nuvem] = await Promise.all([balP, hlP, flxP, fundoP, exP, sfP, nuvemP]);
+  const [bal, hl0, flx, fundo, ex, sf, nuvem, acum] = await Promise.all([balP, hlP, flxP, fundoP, exP, sfP, nuvemP, acumP]);
   let hl = hl0 ? {lidas: hl0.lidas, longUsd: hl0.longUsd, shortUsd: hl0.shortUsd, nL: hl0.nL, nS: hl0.nS} : null;
   if (!hl && flx && flx.hlBaleias && flx.hlBaleias.moedas && flx.hlBaleias.moedas[base] && Date.now() / 1000 - flx.hlBaleias.t < 6 * 3600) {
     const hb = flx.hlBaleias.moedas[base]; hl = {lidas: flx.hlBaleias.lidas, longUsd: hb.long, shortUsd: hb.short, nL: hb.nL, nS: hb.nS, quando: "resumo das " + new Date(flx.hlBaleias.t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}; }
@@ -108,7 +109,7 @@ async function gerar(){
     linhas: hs.map(d => ({p: d.pts[0].p, alerta: d.alerta, nota: d.nota})), zonas: (desenhos || []).filter(d => d.tipo === "zonaLiq" || d.tipo === "retangulo").length,
     usarMapa: typeof cfg === "undefined" || cfg.relMapa !== false,
     mapa: mapaR ? {shorts: mapaR.shorts, longs: mapaR.longs, s5: mapaR.s5, l5: mapaR.l5, fonte: "site"} : null,
-    ant, flx, dem, fundo, eventos: typeof eventos !== "undefined" ? eventos : [], sf, ex};
+    ant, flx, dem, fundo, eventos: typeof eventos !== "undefined" ? eventos : [], sf, ex, acum};
   const {texto, snap} = RC.montar(D);
   try { localStorage.setItem("liqmap-rel-ult-" + s, JSON.stringify(snap)); } catch (e) {}
   if (nuvem) { nuvem[s] = snap; salvarUltNuvem(nuvem); }

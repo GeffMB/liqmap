@@ -498,7 +498,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 34, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 35, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -516,7 +516,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 34, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 35, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -977,6 +977,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
   // velas à vista: só para o fluxo spot × futuros (a tendência usa as velas dos futuros, como no site).
   // Com a Binance à vista bloqueando o servidor, a reserva (OKX/Kraken) não tem compra a mercado: nem busca.
   const bnBloq = Date.now() < BN_BLOQ_ATE, temFut = !!(dz && dz.H1 && dz.H1.length > 24);
+  const acumP = pega(jget(SITE + "acumulacao.json"));
   const [w1, sh1, sd1, sh4, spotJ, btcJ, flx, dem, urpd, evJ, mapaG, bal] = await Promise.all([
     pega(jget(`${vis}/klines?symbol=${s}&interval=1w&limit=1000`)), bnBloq && temFut ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=1h&limit=${temFut ? 200 : 1000}`)),
     bnBloq && temFut ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=1d&limit=${temFut ? 40 : 500}`)), bnBloq ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=4h&limit=181`)),
@@ -1034,7 +1035,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
     urpd, pBtc: m === "BTC" ? preco : btcJ ? +btcJ.price : pBtcHL,
     linhas: hs.map(d => ({p: d.pts[0].p, alerta: d.alerta, nota: d.nota})), zonas: ds.filter(d => d.tipo === "zonaLiq" || d.tipo === "retangulo").length,
     usarMapa, mapa: mapaG ? {shorts: mapaG.acima.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), longs: mapaG.abaixo.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), acima5: mapaG.acima5, fonte: "gate"} : null,
-    ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex};
+    ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex, acum: await acumP};
   let {texto, snap} = RelCore.montar(D);
   if (!mapaG && mapaErro) texto = texto.replace("- mapa indisponível agora", `- mapa indisponível agora (${mapaErro})`);
   // diagnóstico: quantas consultas o relatório gastou do limite do Cloudflare (para saber se algo ficou de fora por isso)
@@ -2142,7 +2143,7 @@ async function alertaDestacado(chat, tipo, txt, rodape, extra = {}){
 //   bal {media, ex, so, pctl, leitura}, hl {lidas, longUsd, shortUsd, nL, nS, quando}, oiPer [linhas], liqLocal {l, s},
 //   urpd (urpd.json) + pBtc, linhas [{p, alerta, nota}], zonas (nº), usarMapa, mapa {shorts, longs, s5, l5, acima5, fonte},
 //   ant (foto do relatório anterior), flx (fluxos.json), dem (demanda.json), fundo {out}, eventos [], sf (conferência),
-//   ex {livro, ordensHL, carteiras, retornos} (de RelCore.extras)
+//   ex {livro, ordensHL, carteiras, retornos} (de RelCore.extras), acum (acumulacao.json)
 const RelCore = (function(){
 "use strict";
 const DIA = 864e5, TZ = "America/Sao_Paulo";
@@ -2405,6 +2406,27 @@ function secaoConferencia(sf, x){
   const a = placar.filter(n => n === 2).length, b = placar.filter(n => n === 1).length, c = placar.filter(n => n === 0).length;
   L.push(`- RESULTADO: ${a} ✅ conferem · ${b} ⚠️ diferem um pouco · ${c} ❌ divergem` + (b + c ? " → trate os itens ⚠️/❌ com mais cautela na análise." : " → dados consistentes entre as fontes."));
   if (sf.fontes && sf.fontes.length) L.push(`  Fontes da conferência: ${sf.fontes.join("; ")}; Gate; Hyperliquid; Kraken.`);
+  return L;
+}
+
+
+// seção 15: acumulação das grandes carteiras de BTC (mesma conta da página Acumulação; padrão sem as de 10 mil+)
+function secaoAcumulacao(A){
+  const L = ["15) ACUMULAÇÃO DAS GRANDES CARTEIRAS DE BTC (página Acumulação; carteiras de 10 a 10 mil BTC)"];
+  if (!A || !A.serie || A.serie.length < 70) { L.push("- indisponível agora"); return L; }
+  const ult = [], D = A.serie.map(x => x.map((v, j) => { if (j && v != null) ult[j] = v; return j ? (v != null ? v : ult[j]) : v; }))
+    .map(x => ({d: x[0], soma: x[1] + x[2] + x[3], c: [x[1], x[2], x[3], x[4]], etf: x[5]}));
+  D.forEach((x, i) => { const a = D[i - 30]; x.v30 = a ? x.soma - a.soma : null; x.e30 = a && x.etf != null && a.etf != null ? x.etf - a.etf : null; });
+  D.forEach((x, i) => { const w = D.slice(Math.max(0, i - 29), i + 1).map(q => q.v30).filter(v => v != null); x.m30 = w.length >= 20 ? w.reduce((a, b) => a + b, 0) / w.length : null; });
+  const bt = v => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v)).toLocaleString("pt-BR") + " BTC";
+  const u = D[D.length - 1], u7 = D[D.length - 8], p = n => D[D.length - 1 - n], ano = D.slice(-365).map(x => x.v30).filter(v => v != null);
+  const mn = Math.min(...ano), mx = Math.max(...ano), dt = u.d.split("-").reverse().join("/");
+  L.push(`- 30 dias (${dt}): ${bt(u.v30)} → ${u.v30 >= 0 ? "acumulação (juntando BTC)" : "distribuição (saindo BTC)"} · média de 30 dias ${bt(u.m30)} → ${u.m30 == null ? "" : u.v30 > u.m30 ? (u.v30 >= 0 ? "compra acelerando (sinal construtivo, comum perto de fundos)" : "saída perdendo força (melhorando)") : (u.v30 >= 0 ? "ainda acumulando, mais devagar" : "saída acelerando (fraqueza)")}`);
+  L.push(`  Há 7 dias a variação de 30 dias era ${bt(u7.v30)} (${u.v30 - u7.v30 >= 0 ? "melhorando" : "piorando"}) · faixa do último ano: ${bt(mn)} a ${bt(mx)}` + (u.v30 <= mn + (mx - mn) * 0.1 ? " → perto da pior leitura do ano" : u.v30 >= mx - (mx - mn) * 0.1 ? " → perto da melhor leitura do ano" : ""));
+  const nm = ["10–100", "100–1 mil", "1 mil–10 mil", "10 mil+ (corretoras/custódia)"];
+  L.push("  Por faixa (7 dias / 30 dias): " + nm.map((n, j) => `${n} ${bt(u.c[j] - p(7).c[j])} / ${bt(u.c[j] - p(30).c[j])}`).join(" · ") + ` · ETFs à vista ${bt(u.etf - p(7).etf)} / ${bt(u.etf - p(30).etf)}`);
+  const dg = u.c[3] - p(30).c[3], d100 = u.c[1] - p(30).c[1];
+  if (Math.abs(dg) > 50000 && Math.sign(dg) !== Math.sign(d100)) L.push(`  ⚠️ As carteiras de 10 mil+ andaram ${bt(dg)} enquanto as de 100–1 mil andaram ${bt(d100)}: parte do movimento pode ser corretora/custodiante reorganizando carteiras, não venda de verdade.`);
   return L;
 }
 
@@ -2678,6 +2700,8 @@ function montar(D){
     if (r.prox) L.push(`- Próximo mês, ${lin((r.mesAt + 1) % 12, r.prox)}`);
     L.push("  Obs.: poucos anos de histórico; sazonalidade é tendência, não regra.");
   } else L.push("- indisponível agora");
+  L.push("");
+  L.push(...secaoAcumulacao(D.acum));
   L.push("");
   L.push("Observação: estimativas e indicadores técnicos; não é recomendação de investimento.");
   return {texto: L.join("\n"), snap};

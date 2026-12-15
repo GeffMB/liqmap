@@ -12,7 +12,7 @@
 //   bal {media, ex, so, pctl, leitura}, hl {lidas, longUsd, shortUsd, nL, nS, quando}, oiPer [linhas], liqLocal {l, s},
 //   urpd (urpd.json) + pBtc, linhas [{p, alerta, nota}], zonas (nº), usarMapa, mapa {shorts, longs, s5, l5, acima5, fonte},
 //   ant (foto do relatório anterior), flx (fluxos.json), dem (demanda.json), fundo {out}, eventos [], sf (conferência),
-//   ex {livro, ordensHL, carteiras, retornos} (de RelCore.extras)
+//   ex {livro, ordensHL, carteiras, retornos} (de RelCore.extras), acum (acumulacao.json)
 const RelCore = (function(){
 "use strict";
 const DIA = 864e5, TZ = "America/Sao_Paulo";
@@ -275,6 +275,27 @@ function secaoConferencia(sf, x){
   const a = placar.filter(n => n === 2).length, b = placar.filter(n => n === 1).length, c = placar.filter(n => n === 0).length;
   L.push(`- RESULTADO: ${a} ✅ conferem · ${b} ⚠️ diferem um pouco · ${c} ❌ divergem` + (b + c ? " → trate os itens ⚠️/❌ com mais cautela na análise." : " → dados consistentes entre as fontes."));
   if (sf.fontes && sf.fontes.length) L.push(`  Fontes da conferência: ${sf.fontes.join("; ")}; Gate; Hyperliquid; Kraken.`);
+  return L;
+}
+
+
+// seção 15: acumulação das grandes carteiras de BTC (mesma conta da página Acumulação; padrão sem as de 10 mil+)
+function secaoAcumulacao(A){
+  const L = ["15) ACUMULAÇÃO DAS GRANDES CARTEIRAS DE BTC (página Acumulação; carteiras de 10 a 10 mil BTC)"];
+  if (!A || !A.serie || A.serie.length < 70) { L.push("- indisponível agora"); return L; }
+  const ult = [], D = A.serie.map(x => x.map((v, j) => { if (j && v != null) ult[j] = v; return j ? (v != null ? v : ult[j]) : v; }))
+    .map(x => ({d: x[0], soma: x[1] + x[2] + x[3], c: [x[1], x[2], x[3], x[4]], etf: x[5]}));
+  D.forEach((x, i) => { const a = D[i - 30]; x.v30 = a ? x.soma - a.soma : null; x.e30 = a && x.etf != null && a.etf != null ? x.etf - a.etf : null; });
+  D.forEach((x, i) => { const w = D.slice(Math.max(0, i - 29), i + 1).map(q => q.v30).filter(v => v != null); x.m30 = w.length >= 20 ? w.reduce((a, b) => a + b, 0) / w.length : null; });
+  const bt = v => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v)).toLocaleString("pt-BR") + " BTC";
+  const u = D[D.length - 1], u7 = D[D.length - 8], p = n => D[D.length - 1 - n], ano = D.slice(-365).map(x => x.v30).filter(v => v != null);
+  const mn = Math.min(...ano), mx = Math.max(...ano), dt = u.d.split("-").reverse().join("/");
+  L.push(`- 30 dias (${dt}): ${bt(u.v30)} → ${u.v30 >= 0 ? "acumulação (juntando BTC)" : "distribuição (saindo BTC)"} · média de 30 dias ${bt(u.m30)} → ${u.m30 == null ? "" : u.v30 > u.m30 ? (u.v30 >= 0 ? "compra acelerando (sinal construtivo, comum perto de fundos)" : "saída perdendo força (melhorando)") : (u.v30 >= 0 ? "ainda acumulando, mais devagar" : "saída acelerando (fraqueza)")}`);
+  L.push(`  Há 7 dias a variação de 30 dias era ${bt(u7.v30)} (${u.v30 - u7.v30 >= 0 ? "melhorando" : "piorando"}) · faixa do último ano: ${bt(mn)} a ${bt(mx)}` + (u.v30 <= mn + (mx - mn) * 0.1 ? " → perto da pior leitura do ano" : u.v30 >= mx - (mx - mn) * 0.1 ? " → perto da melhor leitura do ano" : ""));
+  const nm = ["10–100", "100–1 mil", "1 mil–10 mil", "10 mil+ (corretoras/custódia)"];
+  L.push("  Por faixa (7 dias / 30 dias): " + nm.map((n, j) => `${n} ${bt(u.c[j] - p(7).c[j])} / ${bt(u.c[j] - p(30).c[j])}`).join(" · ") + ` · ETFs à vista ${bt(u.etf - p(7).etf)} / ${bt(u.etf - p(30).etf)}`);
+  const dg = u.c[3] - p(30).c[3], d100 = u.c[1] - p(30).c[1];
+  if (Math.abs(dg) > 50000 && Math.sign(dg) !== Math.sign(d100)) L.push(`  ⚠️ As carteiras de 10 mil+ andaram ${bt(dg)} enquanto as de 100–1 mil andaram ${bt(d100)}: parte do movimento pode ser corretora/custodiante reorganizando carteiras, não venda de verdade.`);
   return L;
 }
 
@@ -548,6 +569,8 @@ function montar(D){
     if (r.prox) L.push(`- Próximo mês, ${lin((r.mesAt + 1) % 12, r.prox)}`);
     L.push("  Obs.: poucos anos de histórico; sazonalidade é tendência, não regra.");
   } else L.push("- indisponível agora");
+  L.push("");
+  L.push(...secaoAcumulacao(D.acum));
   L.push("");
   L.push("Observação: estimativas e indicadores técnicos; não é recomendação de investimento.");
   return {texto: L.join("\n"), snap};
