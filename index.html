@@ -495,7 +495,10 @@ function dadosDemo(sym, tf, n){
 }
 
 // ---------- modelo de liquidações (mesmo do liqmap.py) ----------
-function montarMapa(kl, oi, tf, filtro, pesos){
+// oiAgora: open interest de agora (em dólar). Sem ele a vela ainda aberta fica fora do mapa, porque o
+// histórico só tem o valor do fechamento dela no futuro; com base diária isso apagava o dia inteiro
+// (os shorts abertos hoje não apareciam acima do preço).
+function montarMapa(kl, oi, tf, filtro, pesos, oiAgora){
   const tfms = TF_MS[tf];
   let lo = Infinity, hi = -Infinity;
   for (const k of kl) { if (k.l < lo) lo = k.l; if (k.h > hi) hi = k.h; }
@@ -507,7 +510,7 @@ function montarMapa(kl, oi, tf, filtro, pesos){
   for (const k of kl) {
     for (let b = Math.max(idx(k.l), 0); b < FAIXAS; b++) longs[b] = 0;
     for (let b = 0; b <= Math.min(idx(k.h), FAIXAS - 1); b++) shorts[b] = 0;
-    const o0 = oi.get(k.t), o1 = oi.get(k.t + tfms);
+    const o0 = oi.get(k.t), o1 = oi.get(k.t + tfms) ?? (k === kl[kl.length - 1] && oiAgora > 0 ? oiAgora : null);
     if (o0 != null && o1 != null && somaP > 0) {
       const d = o1 - o0, ult = hist.slice(-50);
       const ref = ult.length ? ult.reduce((a, b) => a + b, 0) / ult.length : 0;
@@ -541,7 +544,7 @@ function montarMapa(kl, oi, tf, filtro, pesos){
   const ultimo = kl[kl.length - 1].c;
   const mxAtual = Math.max(...longs, ...shorts) || 1;
   const centro = b => pmin + (b + 0.5) * w;
-  const top = arr => [...arr].map((v, b) => [v, b]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 5)
+  const top = arr => [...arr].map((v, b) => [v, b]).filter(x => x[0] > 0 && Math.abs(centro(x[1]) / ultimo - 1) <= 0.25).sort((a, b) => b[0] - a[0]).slice(0, 5)
     .map(([v, b]) => ({preco: centro(b), dist: (centro(b) / ultimo - 1) * 100, forca: v / mxAtual * 100, valor: v}));
   const perto = (arr, p) => { let s = 0; for (let b = 0; b < FAIXAS; b++) if (Math.abs(centro(b) / ultimo - 1) * 100 <= p) s += arr[b]; return s; };
   return {pmin, w, cols, runs, tb: kl.map(k => k.t / 1000), tfBase: TF_MS[tf] / 1000, ultimo, barrasOI: hist.length, shorts: top(shorts), longs: top(longs), s5: perto(shorts, 5), l5: perto(longs, 5)};
@@ -1942,7 +1945,7 @@ async function recalcular(manterZoom){
   $("status").textContent = "Calculando…"; $("status").className = "status"; $("status2").textContent = "Calculando…";
   if (!manterZoom) $("carregando").style.display = "flex";
   try {
-    let kl, oi, klBase;
+    let kl, oi, klBase, oiAgora = null;
     const base = baseMapa(cfg.tf);
     if (DEMO) {
       ({kl, oi} = dadosDemo(cfg.simbolo, cfg.tf, cfg.barras));
@@ -1955,9 +1958,10 @@ async function recalcular(manterZoom){
       }
       const ref = klBase || kl;
       oi = await buscarOI(cfg.simbolo, base, ref[0].t, ref[ref.length - 1].t + TF_MS[base]);
+      try { const u = await getJSON("/futures/data/openInterestHist", {symbol: cfg.simbolo, period: "5m", limit: 1}); oiAgora = u && u[0] ? +u[0].sumOpenInterestValue : null; } catch (e) { oiAgora = null; }
     }
     if (meu !== pedido) return;
-    mapa = montarMapa(klBase && klBase.length ? klBase : kl, oi, base, cfg.filtro, cfg.pesos);
+    mapa = montarMapa(klBase && klBase.length ? klBase : kl, oi, base, cfg.filtro, cfg.pesos, oiAgora);
     mapa.simb = simbCarga;   // de qual moeda é este mapa (o relatório espera o mapa da moeda certa)
     velas = kl.map(k => ({time: Math.floor(k.t / 1000), open: k.o, high: k.h, low: k.l, close: k.c, q: k.q, b: k.b}));
     oiPorT = new Map();
@@ -2880,7 +2884,7 @@ aplicarLado();
 $("bPainel").addEventListener("click", () => { cfg.lado = !cfg.lado; salvarPrefs(); aplicarLado(); });
 $("bRel").addEventListener("click", () => {
   if (window.abrirRelatorio) return window.abrirRelatorio();
-  const sc = document.createElement("script"); sc.src = "relatorio.js?v=33"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
+  const sc = document.createElement("script"); sc.src = "relatorio.js?v=34"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
 });
 $("bCheia").addEventListener("click", () => {
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});

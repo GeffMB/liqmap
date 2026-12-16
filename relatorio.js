@@ -80,8 +80,18 @@ async function gerar(){
   // as velas do gráfico só valem se forem desta moeda (trocando BTC → ETH antes de o gráfico recarregar, ainda seriam do BTC)
   const pVel = velas.length ? velas[velas.length - 1].close : null, pH1 = H1 ? H1[H1.length - 1].c : null;
   const preco = pVel && (!pH1 || Math.abs(pVel / pH1 - 1) < 0.05) ? pVel : pH1;
-  // o mapa de liquidações é global do gráfico: congela agora (só se for desta moeda)
-  const mapaR = mapa && mapa.shorts && (!mapa.simb || mapa.simb === s) ? mapa : null;
+  // mapa do relatório: calculado aqui, sempre com velas de 1h dos últimos 29 dias e o open interest de agora.
+  // O do gráfico depende do tempo gráfico escolhido (em 1D/1S ele vira diário: a máxima do dia apagava os shorts
+  // abertos depois dela e o dia de hoje ficava de fora) e só é refeito de tempos em tempos.
+  let mapaRel = null;
+  if (typeof montarMapa === "function" && typeof buscarOI === "function" && !(typeof DEMO !== "undefined" && DEMO) && h1 && h1.length > 200) try {
+    const kh = kl(h1).slice(-29 * 24);
+    const oiH = await buscarOI(s, "1h", kh[0].t, kh[kh.length - 1].t + 36e5);
+    const u5 = oi5 && oi5.length ? oi5.reduce((a, x) => +x.timestamp > +a.timestamp ? x : a) : null;
+    if (oiH.size > 200) { mapaRel = montarMapa(kh, oiH, "1h", cfg.filtro, cfg.pesos, u5 ? +u5.sumOpenInterestValue : null); mapaRel.simb = s; }
+  } catch (e) { mapaRel = null; }
+  // reserva: o mapa global do gráfico (só se for desta moeda)
+  const mapaR = mapaRel || (mapa && mapa.shorts && (!mapa.simb || mapa.simb === s) ? mapa : null);
   const exP = RC.extras({simb: s, base, preco, carteiras: cart});
   const mk = prem ? +prem.markPrice : null, ix = prem ? +prem.indexPrice : null, oiQ = oiAg ? +oiAg.openInterest : null;
   const [bal, hl0, flx, fundo, ex, sf, nuvem, acum] = await Promise.all([balP, hlP, flxP, fundoP, exP, sfP, nuvemP, acumP]);
