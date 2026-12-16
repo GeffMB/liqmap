@@ -1,0 +1,23 @@
+name: DXY (reserva do gráfico)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * 0-5"   # a cada ~30 min (o câmbio fecha no fim de semana)
+permissions:
+  contents: write
+concurrency:
+  group: dxy
+  cancel-in-progress: true
+jobs:
+  dxy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 dxy.py
+      - run: |
+          git config user.name "liqmap-bot"
+          git config user.email "liqmap-bot@users.noreply.github.com"
+          git add dxy-*.json
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Atualiza DXY"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done

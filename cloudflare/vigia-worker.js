@@ -227,6 +227,18 @@ export default {
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
     if (u.pathname !== "/tg") ORC = null;
+    if (u.pathname === "/dxy") {   // DXY (índice do dólar) para o gráfico do site: velas do Yahoo Finance, com CORS
+      const cab = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "max-age=10"};
+      const BASES = {"1m": ["1m", "5d"], "5m": ["5m", "1mo"], "15m": ["15m", "60d"], "1h": ["60m", "1y"], "1d": ["1d", "10y"], "1wk": ["1wk", "max"]};
+      const b = BASES[u.searchParams.get("base")] || BASES["1h"];
+      try {
+        const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/DX-Y.NYB?interval=${b[0]}&range=${b[1]}`, {headers: {"User-Agent": "Mozilla/5.0"}, cf: {cacheTtl: 15, cacheEverything: true}});
+        if (!r.ok) throw new Error("Yahoo " + r.status);
+        const x = (await r.json()).chart.result[0], q = x.indicators.quote[0], vel = [];
+        x.timestamp.forEach((t, i) => { if (q.open[i] != null && q.high[i] != null && q.low[i] != null && q.close[i] != null) vel.push([t, +q.open[i].toFixed(3), +q.high[i].toFixed(3), +q.low[i].toFixed(3), +q.close[i].toFixed(3)]); });
+        return new Response(JSON.stringify({atualizado: Math.floor(Date.now() / 1000), fonte: "Yahoo Finance (ICE U.S. Dollar Index)", preco: x.meta.regularMarketPrice, ant: x.meta.chartPreviousClose || x.meta.previousClose, velas: vel}), {headers: cab});
+      } catch (e) { return new Response(JSON.stringify({erro: e.message}), {status: 502, headers: cab}); }
+    }
     if (u.pathname === "/conferir") {   // segunda fonte para o relatório do site
       const cab = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"};
       try {
@@ -501,7 +513,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 38, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 39, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -519,7 +531,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 38, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 39, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
