@@ -200,6 +200,14 @@ def etf(url):
                      "total": vals.get("Total")})
     if not dias:
         raise ValueError("tabela não encontrada")
+    # fundo com "-" num pregão recente (ainda não informou), mas que vinha informando nos dias anteriores: o total
+    # desse dia pode mudar quando ele sair (ex.: ARKB costuma atrasar um dia). Fica marcado em "pend".
+    fundos_cab = [c for c in cab[1:] if c and c != "Total"]
+    for i in range(max(0, len(dias) - 5), len(dias)):
+        antes = dias[max(0, i - 15):i]
+        pend = [k for k in fundos_cab if k not in dias[i]["fundos"] and any(k in d["fundos"] for d in antes)]
+        if pend:
+            dias[i]["pend"] = pend
     # pregão mais recente ainda incompleto: a Farside publica fundo por fundo ao longo da noite, e os pequenos
     # (ex.: MSBT) costumam sair antes dos grandes. Sem os principais, o total engana (ex.: "+$5 mi" com o IBIT
     # ainda por vir). Esse dia fica de fora de "dias" até os principais aparecerem, guardado em "parcial".

@@ -471,6 +471,7 @@ function montar(D){
         const ord = Object.entries(f5).sort((a, b) => b[1] - a[1]), cp = ord[0], vd = ord[ord.length - 1];
         if (cp && vd && (cp[1] > 0 || vd[1] < 0)) L.push(`  5 pregões por fundo: maior comprador ${cp[1] > 0 ? `${cp[0]} ${us(cp[1] * 1e6, true)}` : "nenhum"} · maior vendedor ${vd[1] < 0 ? `${vd[0]} ${us(vd[1] * 1e6, true)}` : "nenhum"}`
           + (cp[1] > 0 && vd[1] < 0 && Math.abs(s5) < Math.min(cp[1], -vd[1]) ? " → o total quase zerado esconde fundos em direções opostas" : "")); }
+      if (ult.pend && ult.pend.length) L.push(`  ⚠️ ${ult.pend.join(", ")} ainda não informou o pregão de ${dataBR(ult.data)} (a Farside publica depois; o total desse dia pode mudar)`);
       const pc0 = flx[k].parcial; if (pc0 && pc0.data > ult.data) L.push(`  (pregão de ${dataBR(pc0.data)} ainda parcial: ${us(pc0.total * 1e6, true)} até agora, faltam ${pc0.faltam.join(", ")}; não entra nas somas)`);
     }
     const sr = (flx.stables && flx.stables.serie) || [];
