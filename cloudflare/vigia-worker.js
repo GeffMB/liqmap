@@ -513,7 +513,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 39, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 40, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -531,7 +531,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 39, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 40, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -609,7 +609,7 @@ const MOEDAS_BOT = {
   XRP: {s: "XRPUSDT", kr: "XRPUSD", hl: "XRP", brusco: 3.5},
   QNT: {s: "QNTUSDT", kr: "QNTUSD"}
 };
-const ARQ_BOT = "liqmap-bot.json";
+const ARQ_BOT = "liqmap-bot.json", ARQ_NEWS = "liqmap-bot-news.json";
 const URL_FLUXOS = "https://geffmb.github.io/liqmap/fluxos.json";
 const SITE = "https://geffmb.github.io/liqmap/";
 const AJUDA = `🤖 LiqMap — comandos (troque ETH por BTC, SOL, XRP ou QNT)
@@ -1311,7 +1311,15 @@ async function automaticosBot(env, b, agoraS){
     }
     // 5) liquidações em massa (a cada 5 min), notícias importantes (a cada 5 min) e stablecoins (1 vez por hora)
     if (!pesado && min % 5 === 3) { try { const t = await verificarCascata(bot, agoraS); mudou = true; if (t) { await paraTodos(t); feitos.push("cascata"); } } catch (e) { console.log("cascata", e.message); } }
-    if (!pesado && min % 5 === 0) { try { for (const t of await verificarNoticias(bot, agoraS)) { await paraTodos(t, {disable_web_page_preview: false}); feitos.push("noticia"); } mudou = true; } catch (e) { console.log("noticias", e.message); } }
+    // notícias: a memória do que já foi enviado fica num arquivo só dela (liqmap-bot-news.json) e é GRAVADA ANTES
+    // de enviar. Antes ficava no estado geral do bot, que outras rotinas (comandos do Telegram) regravavam com uma
+    // cópia antiga — a memória se perdia e a mesma notícia saía de novo a cada 5 minutos.
+    if (!pesado && min % 5 === 0) { try {
+      const nw = Object.assign({newsVistos: bot.newsVistos, newsTit: bot.newsTit, newsEnv: bot.newsEnv}, (await conteudo(b.g, ARQ_NEWS)) || {});
+      const ts = await verificarNoticias(nw, agoraS);
+      await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: {[ARQ_NEWS]: {content: JSON.stringify({newsVistos: nw.newsVistos, newsTit: nw.newsTit, newsEnv: nw.newsEnv})}}}});
+      for (const t of ts) { await paraTodos(t, {disable_web_page_preview: false}); feitos.push("noticia"); }
+    } catch (e) { console.log("noticias", e.message); } }
     if (min % 60 === 43) { try { for (const t of await verificarStables(bot)) { await paraTodos(t); feitos.push("stable"); } mudou = true; } catch (e) { console.log("stables", e.message); } }
     // 4) movimento brusco: ≥ 2% em 15 minutos (BTC; ETH 2,5%; SOL/XRP 3,5%)
     if (!pesado) try {
