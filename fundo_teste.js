@@ -119,8 +119,8 @@ function estat(ls, f, k = "r90"){ const a = ls.filter(x => x[k] != null && f(x))
       const val = linhas.filter(x => x.st[id] >= 0), ok = estat(val, x => x.st[id] === 2), nao = estat(val, x => x.st[id] === 0), b = estat(val, () => true);
       itens[id] = {grupo, diasComDado: val.length, desde: val.length ? val[0].d : null, ok, nao, base: b};
       // peso pela vantagem do ✅ sobre a média do próprio período com dado (pontos percentuais de "mais alto em 90 dias")
-      if (ok.n >= 60 && ok.episodios >= 3) { const v = ok.alta - b.alta; pesos[id] = v >= 20 ? 3 : v >= 10 ? 2 : v >= 0 ? 1 : 0.5; itens[id].vantagem = v; }
-      else itens[id].semAmostra = true;
+      if (ok.n >= 60 && ok.episodios >= 3 && val.length >= 730) { const v = ok.alta - b.alta; pesos[id] = v >= 20 ? 3 : v >= 10 ? 2 : v >= 0 ? 1 : 0.5; itens[id].vantagem = v; }
+      else itens[id].semAmostra = true;   // menos de 2 anos de dado ou poucos ✅: fica com o peso padrão
     }
     // reavalia com os pesos calibrados para a estatística por leitura
     const calib = {moedas: {[moeda]: {pesos}}};

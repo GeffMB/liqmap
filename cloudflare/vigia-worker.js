@@ -2289,10 +2289,10 @@ const ITENS_FUNDO = [
     porque: s => (eBTC(s) ? "" : "Dado do BTC (o ETH não tem mineração): só contexto, fora da nota. ") + "Mineradores vendendo reservas para pagar a operação (média de 30 dias do hashrate abaixo da de 60) acontece em preços deprimidos — zona de fundo.",
     aval: (x) => { const h = x.hash; if (!h || h.erro) return null; const st = h.cap || (h.paraCima && h.dias <= 60) ? 2 : Math.abs(h.dif) <= 1 ? 1 : 0;
       return {st, valor: h.valor, detalhe: "hashrate do BTC, média 30 dias " + f2(h.m30, 0) + " EH/s · 60 dias " + f2(h.m60, 0) + " EH/s (" + pc(h.dif) + ")" + (h.fonte ? " · " + h.fonte : "")}; }},
-  {id: "sopr", nome: "Prejuízo realizado (STH-SOPR)", grupo: s => eBTC(s) ? "zona" : "contexto", peso: () => 1, regra: "✅ média de 7 dias ≤ 0,97 · ⚠️ ≤ 1,00 (folga de 0,01)",
+  {id: "sopr", nome: "Prejuízo realizado (STH-SOPR)", grupo: s => eBTC(s) ? "zona" : "contexto", peso: () => 1, regra: "✅ média de 7 dias ≤ 0,985 · ⚠️ abaixo de 1,00 (folga de 0,005)",
     porque: s => (eBTC(s) ? "" : "Dado do BTC: só contexto para o ETH. ") + "STH-SOPR abaixo de 1 = quem comprou nos últimos ~5 meses está vendendo no PREJUÍZO (capitulação de quem chegou por último). Fundos costumam vir com essa venda forçada.",
     aval: (x, a) => { const r = x.sopr; if (!r || r.erro) return null; if (r.velho) return {st: -1, valor: f2(r.v7, 3), detalhe: "dado de " + r.dt + " (atrasado: fora da conta)"};
-      return {st: faixa(r.v7, 0.97, 1, 0.01, a), valor: f2(r.v7, 3) + " (7 dias)", detalhe: "último " + f2(r.v, 3) + " em " + r.dt + " · BGeometrics"}; }},
+      return {st: faixa(r.v7, 0.985, 0.9999, 0.005, a), valor: f2(r.v7, 3) + " (7 dias)", detalhe: "último " + f2(r.v, 3) + " em " + r.dt + " · BGeometrics"}; }},
   // ---------- GATILHO: a virada começou? ----------
   {id: "demanda", nome: "Demanda aparente de 30 dias virando", grupo: s => eBTC(s) ? "gatilho" : "contexto", peso: () => 2, regra: "✅ positiva e maior que há 7 dias · ⚠️ positiva ou subindo (mantém ✅ enquanto positiva)",
     porque: s => (eBTC(s) ? "" : "Dado do BTC: só contexto para o ETH. ") + "Compra real absorvendo a oferta das moedas antigas. A volta da janela de 30 dias para o positivo costuma anteceder as recuperações.",
@@ -2344,8 +2344,8 @@ function pontuarFundo(out){
 const catFundo = (z, g) => (z ?? 0) >= 0.6 ? ((g ?? 0) >= 0.5 ? "fundo" : (g ?? 0) >= 0.3 ? "virando" : "barato") : (z ?? 0) >= 0.35 ? "atencao" : "longe";
 function leituraFundo(zona, gat, out, calib, s){
   const cat = catFundo(zona.pct, gat.pct);
-  const txt = {fundo: "fundo provável: barato e com a virada em andamento", virando: "barato e a virada começando — falta confirmar", barato: "barato, mas sem sinal de virada",
-    atencao: "zona de atenção (ficando barato)", longe: "longe de um fundo"}[cat];
+  const txt = {fundo: "barato e com a virada em andamento", virando: "barato e a virada começando — falta confirmar", barato: "barato, mas sem sinal de virada ainda",
+    atencao: "ficando barato (zona de atenção)", longe: "longe da zona de fundo"}[cat];
   const falta = out.filter(x => x.grupo === "gatilho" && x.st >= 0 && x.st < 2).sort((a, b) => b.peso - a.peso || a.st - b.st).slice(0, 3).map(x => x.nome.toLowerCase());
   let hist = null;
   const cb = calib && calib.moedas && calib.moedas[MOEDAS_FUNDO[s] ? MOEDAS_FUNDO[s].nome : ""];
