@@ -1,7 +1,0 @@
-name: sonda temporaria
-on: workflow_dispatch
-jobs:
-  s:
-    runs-on: ubuntu-latest
-    steps:
-      - run: curl -s -D - "https://liqmap-vigia.gefersonmarques.workers.dev/dxy?base=15m" | head -c 600
