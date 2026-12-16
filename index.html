@@ -344,7 +344,10 @@ button,select,input{font:inherit;color:inherit}
 const BASE = "https://fapi.binance.com";
 const WS = "wss://fstream.binance.com/market/stream?streams=";
 const SIMBOLOS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "QNTUSDT"];
-const NOMES_SIMB = {BTCUSDT: "Bitcoin", ETHUSDT: "Ethereum", SOLUSDT: "Solana", XRPUSDT: "XRP", QNTUSDT: "Quant"};
+const NOMES_SIMB = {BTCUSDT: "Bitcoin", ETHUSDT: "Ethereum", SOLUSDT: "Solana", XRPUSDT: "XRP", QNTUSDT: "Quant", DXY: "Índice do dólar"};
+// ativos de fora da Binance: só o gráfico (velas, indicadores, desenhos e alertas de linha no site); sem mapa de
+// liquidações, open interest, funding, livro ou relatório. DXY: Yahoo Finance pelo Worker (ao vivo) ou pelo GitHub (reserva).
+const EXTRAS = ["DXY"], eExtra = () => EXTRAS.includes(cfg.simbolo);
 const TFS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "3M", "6M", "12M"];
 const GRUPOS_TF = [
   ["Minutos", [["1m", "1 minuto"], ["3m", "3 minutos"], ["5m", "5 minutos"], ["15m", "15 minutos"], ["30m", "30 minutos"]]],
@@ -419,7 +422,7 @@ if (cfgSalva.mmTipo && cfgSalva.mmsPer === undefined) {
   delete cfgSalva.mmTipo;
 }
 const cfg = Object.assign({simbolo: "BTCUSDT", tf: "15m", barras: 1000, filtro: 1, auto: 15, mediaVol: 610, mapaNivel: "forte", baleiaMin: 0, conta: 1000, riscoPct: 1, alav: 10, lado: false, mmPer: "9, 21", mmsPer: "200", mmsemPer: "200, 350", rsiPer: 14, macdPer: "12, 26, 9", pesos: PESOS_PADRAO.slice(), heat: true}, cfgSalva);
-if (!SIMBOLOS.includes(cfg.simbolo)) cfg.simbolo = "BTCUSDT";
+if (!SIMBOLOS.includes(cfg.simbolo) && !EXTRAS.includes(cfg.simbolo)) cfg.simbolo = "BTCUSDT";
 if (cfg.derivMin === undefined) cfg.derivMin = matchMedia("(max-width: 760px)").matches;   // celular: painel de derivativos começa recolhido
 if (!TFS.includes(cfg.tf)) cfg.tf = "15m";
 if (!Array.isArray(cfg.pesos) || cfg.pesos.length !== 6) cfg.pesos = PESOS_PADRAO.slice();
@@ -446,7 +449,45 @@ async function getJSON(path, params){
   return r.json();
 }
 // q = volume em USDT; b = volume de compradores agressivos (taker buy) em USDT
+// ---------- DXY ----------
+const URL_WORKER = "https://liqmap-vigia.gefersonmarques.workers.dev";
+const baseDXY = tf => ["1m", "3m"].includes(tf) ? "1m" : tf === "5m" ? "5m" : ["15m", "30m"].includes(tf) ? "15m" : ["1h", "2h", "4h", "6h", "8h", "12h"].includes(tf) ? "1h" : tf === "1w" ? "1wk" : "1d";
+let dxyInfo = {fonte: "", preco: null, ant: null, atrasado: false};
+async function buscarDXY(tf, n){
+  const b = baseDXY(tf); let j = null, fonte = "";
+  try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 7000);
+    const r = await fetch(URL_WORKER + "/dxy?base=" + b, {signal: ctl.signal}); if (r.ok) { j = await r.json(); fonte = "ao vivo (Yahoo Finance, pode ter alguns minutos de atraso)"; } } catch (e) {}
+  if (!j || !j.velas || !j.velas.length) {   // reserva: arquivos que o GitHub atualiza a cada ~30 min
+    const bf = b === "1m" || b === "5m" ? "15m" : b;
+    const r = await fetch("dxy-" + bf + ".json?t=" + Math.floor(Date.now() / 6e4)); if (!r.ok) throw new Error("DXY indisponível agora");
+    j = await r.json(); fonte = "reserva do GitHub (atualiza a cada ~30 min" + (bf !== b ? ", velas de 15 min" : "") + ")";
+  }
+  dxyInfo = {fonte, preco: j.preco, ant: j.ant, atrasado: fonte.startsWith("reserva")};
+  let kl = j.velas.map(v => ({t: v[0] * 1000, o: v[1], h: v[2], l: v[3], c: v[4], q: 0, b: 0}));
+  const ms = TF_MS[tf];
+  if (MESES_TF[tf] || tf === "1M") { mensais = agruparMeses(kl, 1); kl = MESES_TF[tf] > 1 ? agruparMeses(kl, MESES_TF[tf]) : mensais; }
+  else if (tf !== "1w" && ms > (b === "1d" ? 864e5 : b === "1h" ? 36e5 : b === "15m" ? 9e5 : b === "5m" ? 3e5 : 6e4)) {   // junta velas: 30m, 2h, 4h, 3d…
+    const out = []; for (const k of kl) { const t0 = Math.floor(k.t / ms) * ms, u = out[out.length - 1];
+      if (u && u.t === t0) { u.h = Math.max(u.h, k.h); u.l = Math.min(u.l, k.l); u.c = k.c; } else out.push(Object.assign({}, k, {t: t0})); }
+    kl = out;
+  }
+  return kl.slice(-Math.max(n || 1000, 300));
+}
+let dxyTimer = 0;
+function vigiarDXY(){   // a cada 30 s: atualiza as últimas velas e confere os alertas de linha
+  clearInterval(dxyTimer);
+  if (cfg.simbolo !== "DXY") return;
+  dxyTimer = setInterval(async () => {
+    if (cfg.simbolo !== "DXY" || !velas.length) return;
+    try { const kl = await buscarDXY(cfg.tf, 5); if (cfg.simbolo !== "DXY") return;
+      for (const k of kl.slice(-3)) { const v = {time: Math.floor(k.t / 1000), open: k.o, high: k.h, low: k.l, close: k.c, q: 0, b: 0}, ult = velas[velas.length - 1];
+        if (v.time === ult.time) velas[velas.length - 1] = v; else if (v.time > ult.time) velas.push(v); }
+      agendarTick(true); checarAlertas(velas[velas.length - 1].close); ultimoDado = Date.now(); $("ponto").classList.add("on");
+    } catch (e) {}
+  }, 30000);
+}
 async function buscarCandles(sym, tf, n){
+  if (sym === "DXY") return buscarDXY(tf, n);
   const d = await getJSON("/fapi/v1/klines", {symbol: sym, interval: intervaloBinance(tf), limit: MESES_TF[tf] ? 1500 : Math.min(n, 1500)});
   const kl = d.map(k => ({t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], q: +k[7], b: +k[10]}));
   if (MESES_TF[tf] > 1) { mensais = kl; return agruparMeses(kl, MESES_TF[tf]); }
@@ -602,7 +643,7 @@ function calcIndicadores(v, oiPorT){
 // "nua" = o preço ainda não voltou a negociar na POC depois que o período terminou
 let perfis = null, perfisSimb = "", perfisQuando = 0, perfisCarregando = false;
 async function carregarPerfis(){
-  if (!cfg.ind.pocs || perfisCarregando) return;
+  if (!cfg.ind.pocs || perfisCarregando || eExtra()) return;   // perfil de volume: o DXY não tem volume
   if (perfis && perfisSimb === cfg.simbolo && Date.now() - perfisQuando < 15 * 60e3) return;
   perfisCarregando = true;
   const simb = cfg.simbolo;
@@ -1012,7 +1053,7 @@ async function carregarDeriv(){
 }
 function iniciarDeriv(){
   clearInterval(derivTimer);
-  if (!cfg.ind.deriv) { $("deriv").style.display = "none"; return; }
+  if (!cfg.ind.deriv || eExtra()) { $("deriv").style.display = "none"; return; }
   carregarDeriv().then(desenharDeriv);
   derivTimer = setInterval(() => carregarDeriv().then(desenharDeriv), 5 * 60e3);
 }
@@ -1440,6 +1481,7 @@ async function carregarSemanal(){
   try {
     let kl;
     if (DEMO) kl = dadosDemo(simb, "1w", 500).kl.map(k => ({t: k.t, c: k.c}));
+    else if (simb === "DXY") kl = (await buscarDXY("1w", 1000)).map(k => ({t: k.t, c: k.c}));
     else { const r = await fetch("https://data-api.binance.vision/api/v3/klines?symbol=" + simb + "&interval=1w&limit=1000"); kl = (await r.json()).map(k => ({t: +k[0], c: +k[4]})); }
     if (cfg.simbolo === simb) { semanal = kl; semanalSimb = simb; semanalQuando = Date.now(); preencherSemanal(); atualizarLegenda(); }
   } catch (e) { console.log("semanal", e); }
@@ -1775,7 +1817,7 @@ let wsSpot = null, spot = null, linhaSpot = null, spotPendente = false;
 function conectarSpot(){
   const antigo = wsSpot; wsSpot = null; if (antigo) antigo.close();
   spot = null; desenharSpot();
-  if (!cfg.ind.spot) return;
+  if (!cfg.ind.spot || eExtra()) return;
   if (DEMO) { spot = velas.length ? velas[velas.length - 1].close * 1.0017 : null; desenharSpot(); return; }
   const sym = cfg.simbolo.toLowerCase(), simb = cfg.simbolo;
   fetch("https://api.binance.com/api/v3/ticker/price?symbol=" + simb).then(r => r.json()).then(d => { if (cfg.simbolo === simb && spot == null && d.price) { spot = +d.price; agendarSpot(); } }).catch(() => {});
@@ -1809,7 +1851,8 @@ function conectarWS(){
   const antigo = ws; ws = null;
   if (antigo) antigo.close();
   const sym = cfg.simbolo.toLowerCase();
-  const streams = SIMBOLOS.map(s => s.toLowerCase() + "@miniTicker").concat(SIMBOLOS.map(s => s.toLowerCase() + "@forceOrder"), sym + "@kline_" + intervaloBinance(cfg.tf), sym + "@aggTrade", sym + "@markPrice@1s");
+  // com o DXY aberto, a conexão segue só com a lista de moedas e as liquidações (o DXY é atualizado por vigiarDXY)
+  const streams = SIMBOLOS.map(s => s.toLowerCase() + "@miniTicker").concat(SIMBOLOS.map(s => s.toLowerCase() + "@forceOrder"), eExtra() ? [] : [sym + "@kline_" + intervaloBinance(cfg.tf), sym + "@aggTrade", sym + "@markPrice@1s"]);
   const sock = new WebSocket(WS + streams.join("/"));
   ws = sock;
   sock.onclose = () => { if (ws === sock) { ws = null; $("ponto").classList.remove("on"); setTimeout(conectarWS, 5000); } };
@@ -1950,6 +1993,8 @@ async function recalcular(manterZoom){
     if (DEMO) {
       ({kl, oi} = dadosDemo(cfg.simbolo, cfg.tf, cfg.barras));
       if (base !== cfg.tf) ({kl: klBase, oi} = dadosDemo(cfg.simbolo, base, Math.round(OI_MAX_DIAS * 864e5 / TF_MS[base])));
+    } else if (eExtra()) {   // DXY: só as velas (não há open interest nem liquidações)
+      kl = await buscarCandles(cfg.simbolo, cfg.tf, cfg.barras); oi = new Map();
     } else {
       kl = await buscarCandles(cfg.simbolo, cfg.tf, cfg.barras);
       if (base !== cfg.tf) {   // os candles mais recentes da base (o Open Interest cobre até ~30 dias deles)
@@ -1976,7 +2021,8 @@ async function recalcular(manterZoom){
     assinatura = "";
     atualizarLegenda(); desenharZonas(); atualizarDicaLiq(); carregarMVRV(); carregarFNG();
     if (DEMO && cfg.ind.spot && spot == null) conectarSpot();
-    $("status").textContent = (mapa.barrasOI ? "" : "Sem Open Interest para o período · ") + (baseMapa(cfg.tf) === "1d" && cfg.tf !== "1d" ? "Mapa dos últimos 30 dias · " : "") + "Mapa de " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}) + (DEMO ? " · DADOS DE TESTE" : "");
+    if (eExtra()) { $("status").textContent = "DXY · " + dxyInfo.fonte + " · sem mapa de liquidações (não é cripto)"; $("status2").textContent = "DXY " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}); }
+    else $("status").textContent = (mapa.barrasOI ? "" : "Sem Open Interest para o período · ") + (baseMapa(cfg.tf) === "1d" && cfg.tf !== "1d" ? "Mapa dos últimos 30 dias · " : "") + "Mapa de " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}) + (DEMO ? " · DADOS DE TESTE" : "");
     $("status2").textContent = (DEMO ? "Teste · " : "") + "Mapa " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
   } catch (e) {
     $("status").textContent = "Erro: " + (e.message || e); $("status").className = "status err"; $("status2").textContent = "Erro ao carregar";
@@ -1996,7 +2042,7 @@ function trocar(mud){
   }
   Object.assign(cfg, mud); salvarPrefs();
   $("bSimb").textContent = cfg.simbolo + " ▾";
-  montarTfs(); desenharLista(); conectarWS(); conectarSpot(); carregarDesenhos(); lerBaleias(); perfis = null; precoAnt = null; iniciarDeriv();
+  montarTfs(); desenharLista(); conectarWS(); conectarSpot(); carregarDesenhos(); lerBaleias(); perfis = null; precoAnt = null; iniciarDeriv(); vigiarDXY();
   ocupado = false; recalcular(false);
 }
 
@@ -2047,7 +2093,8 @@ function abrirPop(id, botao){
 $("bSimb").addEventListener("click", e => {
   e.stopPropagation();
   const menu = $("popSimb"); menu.replaceChildren();
-  for (const sm of SIMBOLOS) {
+  for (const sm of [...SIMBOLOS, ...EXTRAS]) {
+    if (sm === EXTRAS[0]) menu.append(el("div", {style: "border-top:1px solid var(--line);margin:4px 0"}));
     const it = el("button", {class: "it", role: "menuitemradio", "aria-checked": String(sm === cfg.simbolo)}, sm, el("small", {}, NOMES_SIMB[sm]));
     it.addEventListener("click", () => { menu.classList.remove("aberto"); if (sm !== cfg.simbolo) trocar({simbolo: sm}); });
     menu.append(it);
@@ -2883,6 +2930,7 @@ function aplicarLado(){ document.body.classList.toggle("sem-lado", !cfg.lado); $
 aplicarLado();
 $("bPainel").addEventListener("click", () => { cfg.lado = !cfg.lado; salvarPrefs(); aplicarLado(); });
 $("bRel").addEventListener("click", () => {
+  if (eExtra()) return avisar("O relatório é só para as criptomoedas. Volte para BTC, ETH, SOL, XRP ou QNT.");
   if (window.abrirRelatorio) return window.abrirRelatorio();
   const sc = document.createElement("script"); sc.src = "relatorio.js?v=34"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
 });
@@ -2902,7 +2950,7 @@ carregarLib().then(ok => {
   criarGrafico();
   carregarDesenhos();
   carregarTickers();
-  conectarWS(); lerBaleias();
+  conectarWS(); lerBaleias(); vigiarDXY();
   recalcular(false);
 });
 </script>
