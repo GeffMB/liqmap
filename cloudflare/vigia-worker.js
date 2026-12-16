@@ -125,6 +125,7 @@ async function lerGuarda(env){
     const d = JSON.parse(f.content), ag = Date.now();
     for (const [k, v] of Object.entries(d.itens || {})) if (v.ate > ag && !GUARDA.has(k)) GUARDA.set(k, v);
     if (d.cz && d.cz.m && ag - d.cz.t < 12 * 36e5 && !MEMO_CZ.m) { MEMO_CZ.t = d.cz.t; MEMO_CZ.m = d.cz.m; }
+    for (const [c, r] of Object.entries(d.rels || {})) if (!ULT_REL[c] || ULT_REL[c].t < r.t) ULT_REL[c] = r;
   } catch (e) { console.log("guarda: leitura", e.message); }
 }
 async function salvarGuarda(env){
@@ -132,7 +133,8 @@ async function salvarGuarda(env){
   const ag = Date.now(), itens = {}; let tam = 0;
   for (const [k, v] of [...GUARDA.entries()].sort((a, b) => a[1].corpo.length - b[1].corpo.length)) {
     if (v.ate <= ag || tam + v.corpo.length > 850e3) continue; itens[k] = v; tam += v.corpo.length; }
-  const files = {[ARQ_GUARDA]: {content: JSON.stringify({salvo: ag, itens, cz: MEMO_CZ.m ? MEMO_CZ : null})}};
+  const rels = Object.fromEntries(Object.entries(ULT_REL).filter(([, r]) => ag - r.t < 24 * 36e5));
+  const files = {[ARQ_GUARDA]: {content: JSON.stringify({salvo: ag, itens, cz: MEMO_CZ.m ? MEMO_CZ : null, rels})}};
   try {
     if (GID_GUARDA) await gh(env, "/gists/" + GID_GUARDA, {method: "PATCH", body: {files}});
     else { const g = await gh(env, "/gists", {method: "POST", body: {description: "LiqMap bot: dados guardados (pode apagar; o bot recria)", public: false, files}}); GID_GUARDA = g.id; }
@@ -242,7 +244,7 @@ export default {
       const job = (async () => {
         const b = await base(env);
         if (!TG || seg !== await segredoTG(TG.token)) return;
-        const pesado = /relat|fundo/i.test(String((upd.message && upd.message.text) || (upd.callback_query && upd.callback_query.data) || ""));
+        const pesado = /relat|fundo|copiar/i.test(String((upd.message && upd.message.text) || (upd.callback_query && upd.callback_query.data) || ""));
         if (pesado) await lerGuarda(env);
         await atenderTelegram(env, upd, b);
         if (pesado && ORC) { ORC.livre = true; await salvarGuarda(env); ORC.livre = false; }   // 1 consulta reservada para guardar
@@ -498,7 +500,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 35, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 36, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -516,7 +518,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 35, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 36, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -645,6 +647,34 @@ async function enviar(txt, extra = {}){
   while (resto.length > 3800) { let i = resto.lastIndexOf("\n", 3800); if (i < 1000) i = 3800; partes.push(resto.slice(0, i)); resto = resto.slice(i).replace(/^\n/, ""); }
   partes.push(resto);
   for (let i = 0; i < partes.length; i++) await tg("sendMessage", Object.assign({chat_id: chat, text: partes[i], disable_web_page_preview: true}, i === partes.length - 1 ? extra : {}));
+}
+// ---------- copiar o relatório ----------
+// O último relatório de cada conversa fica guardado (memória do Worker + Gist de dados guardados, 1 dia) para os
+// botões "📄 Arquivo .txt" (arquivo para baixar ou compartilhar, ex.: com o Claude) e "📋 Texto para copiar"
+// (blocos com botão de copiar do Telegram).
+const ULT_REL = {};
+function guardarRel(chat, m, txt){ ULT_REL[String(chat)] = {m, t: Date.now(), txt}; GUARDA_NOVO = true; }
+const botoesCopiar = m => ({reply_markup: {inline_keyboard: [[{text: "📄 Arquivo .txt", callback_data: "copiar:" + m + ":arq"}, {text: "📋 Texto para copiar", callback_data: "copiar:" + m + ":txt"}]]}});
+async function copiarRel(chat, m, modo){
+  const r = ULT_REL[String(chat)];
+  if (!r || r.m !== m || Date.now() - r.t > 24 * 36e5) return enviar(`Não achei o último relatório de ${m} (guardo por 1 dia). Gere de novo com /relatorio${m}.`, {chat_id: chat});
+  if (modo === "arq") {
+    const d = new Date(r.t - 3 * 36e5).toISOString(), nome = `relatorio-liqmap-${m}-${d.slice(0, 10)}-${d.slice(11, 16).replace(":", "h")}.txt`;
+    const fd = new FormData();
+    fd.append("chat_id", String(chat));
+    fd.append("caption", `Relatório ${m} em arquivo: toque para abrir, ou use Compartilhar/Encaminhar para mandar para onde quiser.`);
+    fd.append("document", new Blob([r.txt], {type: "text/plain; charset=utf-8"}), nome);
+    const j = await (await fetch("https://api.telegram.org/bot" + TG.token + "/sendDocument", {method: "POST", body: fd})).json();
+    if (!j.ok) return enviar("Não consegui enviar o arquivo agora (" + (j.description || "erro do Telegram") + "). Tente o 📋 Texto para copiar.", {chat_id: chat});
+    return;
+  }
+  // blocos <pre>: no Telegram cada bloco ganha um botão de copiar; poucos blocos, o mais longos possível
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const partes = []; let resto = r.txt;
+  while (resto.length > 3600) { let i = resto.lastIndexOf("\n", 3600); if (i < 1000) i = 3600; partes.push(resto.slice(0, i)); resto = resto.slice(i).replace(/^\n/, ""); }
+  partes.push(resto);
+  for (let i = 0; i < partes.length; i++)
+    await tg("sendMessage", {chat_id: chat, parse_mode: "HTML", text: (partes.length > 1 ? `Parte ${i + 1} de ${partes.length} — toque em copiar no bloco:\n` : "Toque em copiar no bloco:\n") + "<pre>" + esc(partes[i]) + "</pre>", disable_web_page_preview: true});
 }
 const botoesMoeda = (cmd, quais = Object.keys(MOEDAS_BOT)) => ({reply_markup: {inline_keyboard: [quais.map(m => ({text: m, callback_data: cmd + ":" + m}))]}});
 async function configurarWebhook(url){
@@ -1138,6 +1168,7 @@ async function atenderTelegram(env, upd, b){
     await tg("answerCallbackQuery", {callback_query_id: cq.id});
     const [acao, m, id] = String(cq.data || "").split(":");
     if (acao === "crm") return removerConvidado(env, b, m);
+    if (acao === "copiar") return copiarRel(chat, m, id);
     if (acao === "cln") { const c = (b.bu.convidados || []).find(x => String(x.chat) === String(m)); if (!c) return enviar("Convidado não encontrado.");
       c.linhasDono = !c.linhasDono; await salvarBotU(env, b.gid, b.bu);
       if (c.linhasDono) await enviar("🔔 A partir de agora você também recebe os alertas das linhas do gráfico do LiqMap (quem te convidou escolheu compartilhar). Eles chegam em destaque e ficam fixados no topo.", {chat_id: c.chat}).catch(() => {});
@@ -1193,7 +1224,7 @@ async function comando(env, b, cmd, m, args){
     return enviar(await criarAlerta(env, m, args));
   }
   if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return enviar("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m); aplicarOI(f, m, b.bot); return enviar(textoFundo(m, f)); }
-  if (cmd === "relatorio") return enviar(await textoRelatorio(m, b.dados, b.bot, {env, b}));
+  if (cmd === "relatorio") { const t = await textoRelatorio(m, b.dados, b.bot, {env, b}); guardarRel(TG.chat, m, t); return enviar(t, botoesCopiar(m)); }
 }
 
 // ---------- avisos automáticos (chamado pelo vigia a cada minuto) ----------
@@ -1673,6 +1704,7 @@ async function atenderConvidado(env, b, c, upd){
   if (cq) {
     await tg("answerCallbackQuery", {callback_query_id: cq.id});
     const [acao, x, id] = String(cq.data || "").split(":");
+    if (acao === "copiar") return copiarRel(c.chat, x, id);
     if (acao === "gdel") { c.alertas = (c.alertas || []).filter(a => a.id !== id); await salvar(); return diga("🗑 Alerta apagado."); }
     cmd = acao; m = MOEDAS_BOT[x] ? x : null; if (acao === "alerta") args = String(cq.data).split(":").slice(2).join(":");
   } else {
@@ -1709,7 +1741,7 @@ async function atenderConvidado(env, b, c, upd){
   if (cmd === "preco") return diga(await textoPreco(m, dados), atal);
   if (cmd === "grafico") return enviarGrafico(m, args, dados, c.chat);
   if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return diga("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m); aplicarOI(f, m, b.bot); return diga(textoFundo(m, f)); }
-  if (cmd === "relatorio") return diga((await textoRelatorio(m, dados, b.bot)).replace("6) MINHAS LINHAS", "6) MEUS ALERTAS"));
+  if (cmd === "relatorio") { const t = (await textoRelatorio(m, dados, b.bot)).replace("6) MINHAS LINHAS", "6) MEUS ALERTAS"); guardarRel(c.chat, m, t); return diga(t, botoesCopiar(m)); }
   if (cmd === "alerta") {
     const h = await pega(kraken(m, 60)), ref = h ? h[h.length - 1].c : null;
     if (!args) return diga(`${m} está em ${P(ref)}. Envie o preço do alerta, por exemplo:\n/alerta${m} ${ref ? +ref.toPrecision(3) : 1000}\n/alerta${m} -5% (5% abaixo do preço atual)`);
