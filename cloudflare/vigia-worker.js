@@ -132,7 +132,8 @@ async function salvarGuarda(env){
   if (!GUARDA_NOVO || (!GID_GUARDA && env.GIST_ID)) return;   // com GIST_ID fixo a lista de Gists não é lida: não cria outro
   const ag = Date.now(), itens = {}; let tam = 0;
   for (const [k, v] of [...GUARDA.entries()].sort((a, b) => a[1].corpo.length - b[1].corpo.length)) {
-    if (v.ate <= ag || tam + v.corpo.length > 850e3) continue; itens[k] = v; tam += v.corpo.length; }
+    // o GitHub corta arquivo de Gist acima de ~1 MB na leitura: conta o tamanho já em JSON (aspas escapadas) e para em 650 KB
+    const t = JSON.stringify(v).length + k.length; if (v.ate <= ag || tam + t > 650e3) continue; itens[k] = v; tam += t; }
   const rels = Object.fromEntries(Object.entries(ULT_REL).filter(([, r]) => ag - r.t < 24 * 36e5));
   const files = {[ARQ_GUARDA]: {content: JSON.stringify({salvo: ag, itens, cz: MEMO_CZ.m ? MEMO_CZ : null, rels})}};
   try {
@@ -500,7 +501,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 37, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 38, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -518,7 +519,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 37, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 38, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
