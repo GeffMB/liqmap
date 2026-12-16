@@ -1,0 +1,15 @@
+name: sonda temporaria
+on: workflow_dispatch
+jobs:
+  s:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          T=$(date +%s); F=$((T-3*86400))
+          for s in "FX.EUR/USD" "FX.USD/JPY" "FX.GBP/USD" "FX.USD/CAD" "FX.USD/SEK" "FX.USD/CHF"; do
+            echo "== $s"; curl -s -D /tmp/h -H "Origin: https://geffmb.github.io" "https://benchmarks.pyth.network/v1/shims/tradingview/history?symbol=$s&resolution=60&from=$F&to=$T" | head -c 300; echo; grep -i "access-control\|^HTTP" /tmp/h
+          done
+          echo "== busca DXY"; curl -s "https://benchmarks.pyth.network/v1/shims/tradingview/search?query=DXY&limit=20" | head -c 1500; echo
+          echo "== busca USDX"; curl -s "https://benchmarks.pyth.network/v1/shims/tradingview/search?query=dollar&limit=20" | head -c 1500; echo
+          echo "== diario 5 anos EUR"; curl -s "https://benchmarks.pyth.network/v1/shims/tradingview/history?symbol=FX.EUR/USD&resolution=1D&from=$((T-5*365*86400))&to=$T" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('s'), len(d.get('t',[])), d.get('t',[0])[0] if d.get('t') else None)"
+          echo "== 1min limite"; curl -s "https://benchmarks.pyth.network/v1/shims/tradingview/history?symbol=FX.EUR/USD&resolution=1&from=$((T-86400))&to=$T" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('s'), len(d.get('t',[])), d.get('errmsg'))"
