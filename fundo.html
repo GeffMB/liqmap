@@ -66,19 +66,21 @@ td small{display:block;color:var(--sub);font-weight:400;font-size:11.5px;margin-
 </div>
 <main>
   <h2>Painel de fundo</h2>
-  <div class="sub">Checklist de 11 sinais que costumam aparecer juntos perto de fundos de ciclo. Calculado sozinho, atualiza a cada 5 minutos.</div>
+  <div class="sub">Duas perguntas separadas: <b>Zona</b> — "está barato?" (valor) e <b>Gatilho</b> — "a virada começou?" (fluxo). Um fundo de verdade precisa das duas. Calculado sozinho, atualiza a cada 5 minutos.</div>
   <div class="abas" id="abas"></div>
   <div class="placar" id="placar"><div class="sub">carregando…</div></div>
   <div class="rolar"><table id="tab"></table></div>
   <p class="nota">
-    ✅ = sinal a favor de fundo · ⚠️ = chegando perto · ✖ = ainda não. O placar conta só os ✅; os ⚠️ aparecem à parte.
-    Nenhum sinal sozinho marca o fundo: o que importa é <b>vários ficarem a favor ao mesmo tempo</b> — em fundos passados (dez/2018, mar/2020, nov/2022) a maior parte deles estava ✅ junto.
-    Fontes: Binance (preço, RSI, MACD, média de 200 semanas, funding e open interest), CoinMetrics (MVRV), alternative.me (Medo e Ganância), mempool.space (hashrate do BTC; reserva: blockchain.com) e a página Fluxos do LiqMap (ETFs, stablecoins e corretoras).
+    ✅ = a favor de fundo · ⚠️ = chegando perto (vale meio ponto) · ✖ = ainda não · ? = fonte com problema ou dado incompleto (fica fora da conta, em vez de contar como ✖).
+    Cada sinal tem <b>peso</b> (os mais confiáveis valem 2) e uma <b>folga</b>: para sair de ✅ ou ⚠️ precisa passar do limite com margem — assim a nota não oscila por centésimos.
+    Itens de <b>contexto</b> aparecem, mas não entram na nota (no ETH, os dados que são só do BTC viram contexto).
+    A Zona costuma encher semanas ou meses antes do fundo; o Gatilho é o que diz quando a virada começou.
+    Fontes: Binance (preço, IFR, MACD, médias, funding, open interest, contas compradas e compra a mercado à vista/futuros), CoinMetrics (MVRV), alternative.me (Medo e Ganância), mempool.space (hashrate), BGeometrics (STH-SOPR) e as páginas Fluxos, Acumulação e Demanda do LiqMap.
     Isto é uma ferramenta de leitura, não recomendação de investimento.
   </p>
 </main>
-<script src="relatorio-core.js?v=6"></script>
-<script src="fundo-calc.js?v=4"></script>
+<script src="relatorio-core.js?v=7"></script>
+<script src="fundo-calc.js?v=5"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -88,23 +90,33 @@ try { const s = localStorage.getItem("liqmap-fundo"); if (MOEDAS[s]) simb = s; }
 
 // ---------- tela ----------
 let cache = {};
-function faixa(n){ return n >= 7 ? ["Sinais fortes de fundo", "#089981"] : n >= 4 ? ["Zona de atenção — fundo pode estar se formando", "#c77c02"] : ["Longe de um fundo", "#787b86"]; }
+const CORES = {fundo: "#089981", virando: "#2e9e5b", barato: "#c77c02", atencao: "#c77c02", longe: "#787b86"};
+function medidor(g, titulo, pergunta){
+  const pct = g.pct == null ? 0 : g.pct, cor = pct >= 0.6 ? "#089981" : pct >= 0.3 ? "#c77c02" : "#787b86";
+  return `<div class="medidor"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b>${titulo}</b><span class="det">${pergunta}</span></div>
+    <div class="num" style="color:${cor};font-size:30px">${g.n}<small>/${g.t} ✅</small>${g.meio ? `<small style="font-size:14px"> +${g.meio} ⚠️</small>` : ""}</div>
+    <div class="tr"><i style="width:${pct * 100}%;background:${cor}"></i></div>
+    <div class="esc"><span>${Math.round(pct * 100)}% dos pontos (com peso)</span><span>${g.sem ? g.sem + " sem dado" : ""}</span></div></div>`;
+}
 function montar(){
   $("abas").replaceChildren(...Object.keys(MOEDAS).map(s => { const b = document.createElement("button"); b.className = "aba" + (s === simb ? " ativo" : ""); b.textContent = MOEDAS[s].nome;
     b.onclick = () => { simb = s; try { localStorage.setItem("liqmap-fundo", s); } catch (e) {} montar(); if (!cache[s]) atualizar(); }; return b; }));
   const c = cache[simb];
   if (!c) { $("placar").innerHTML = '<div class="sub">carregando…</div>'; $("tab").innerHTML = ""; return; }
-  const ok = c.out.filter(x => x.st === 2).length, meio = c.out.filter(x => x.st === 1).length, sem = c.out.filter(x => x.st === -1).length;
-  const [txt, cor] = faixa(ok);
-  document.title = `${ok}/${c.out.length} ✅ ${MOEDAS[simb].nome} — Painel de fundo`;
-  $("placar").innerHTML = `<div><div class="num" style="color:${cor}">${ok}<small>/${c.out.length} ✅</small></div></div>
-    <div><div class="faixa" style="color:${cor}">${txt}</div><div class="det">${MOEDAS[simb].nome} · preço ${c.preco ? pr(c.preco) : "—"} · ${meio} ⚠️ chegando perto${sem ? ` · ${sem} sem dado agora` : ""}</div></div>
-    <div class="medidor"><div class="tr"><i style="width:${ok / c.out.length * 100}%;background:${cor}"></i><i style="width:${meio / c.out.length * 100}%;background:#f3cf7a"></i></div>
-      <div class="esc"><span>0 longe</span><span>4 atenção</span><span>7 fundo</span><span>${c.out.length}</span></div></div>`;
-  $("tab").innerHTML = `<tr><th></th><th>Sinal</th><th>Agora</th><th>Regra</th><th>Por que importa</th></tr>` + c.out.map(x =>
-    `<tr><td class="st">${x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "…"}</td><td><b>${x.nome}</b></td>
+  const L = c.leitura, cor = CORES[L.cat];
+  document.title = `Zona ${c.zona.n}/${c.zona.t} · Gatilho ${c.gat.n}/${c.gat.t} ${MOEDAS[simb].nome} — Painel de fundo`;
+  $("placar").innerHTML = `<div style="flex:1 1 100%"><div class="faixa" style="color:${cor};font-size:18px">${L.txt[0].toUpperCase() + L.txt.slice(1)}</div>
+      <div class="det">${MOEDAS[simb].nome} · preço ${c.preco ? pr(c.preco) : "—"}${L.falta.length && L.cat !== "longe" ? " · para confirmar a virada falta: " + L.falta.join("; ") : ""}</div>
+      ${L.hist ? `<div class="det">Teste com o histórico (desde ${L.hist.desde}): nos ${L.hist.n} dias com essa leitura, o ${MOEDAS[simb].nome} estava mais alto 90 dias depois em <b>${Math.round(L.hist.alta90)}%</b> das vezes (mediana ${pct(L.hist.ret90)}; pior ${pct(L.hist.pior90)}).</div>` : ""}</div>
+    ${medidor(c.zona, "Zona", "está barato?")}${medidor(c.gat, "Gatilho", "a virada começou?")}`;
+  const ic = x => x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "?";
+  const bloco = (g, tit) => { const it = c.out.filter(x => x.grupo === g); if (!it.length) return "";
+    return `<tr><th colspan="5" style="text-align:left;background:#f0f3fa;padding-top:10px">${tit}</th></tr>` + it.map(x =>
+    `<tr><td class="st">${ic(x)}</td><td><b>${x.nome}</b>${x.peso > 1 ? ` <small class="sub">peso ${x.peso}</small>` : ""}</td>
       <td class="v ${x.st === 2 ? "ok" : x.st === 1 ? "meio" : "nao"}">${x.valor}<small>${x.detalhe}</small></td>
-      <td style="min-width:170px">${x.regra}</td><td class="sub" style="min-width:240px">${x.porque}</td></tr>`).join("");
+      <td style="min-width:170px">${x.regra}</td><td class="sub" style="min-width:240px">${x.porque}</td></tr>`).join(""); };
+  $("tab").innerHTML = `<tr><th></th><th>Sinal</th><th>Agora</th><th>Regra</th><th>Por que importa</th></tr>` +
+    bloco("zona", "ZONA — está barato? (valor)") + bloco("gatilho", "GATILHO — a virada começou? (fluxo)") + bloco("contexto", "CONTEXTO — aparece, mas não entra na nota");
 }
 async function atualizar(){
   const s = simb;

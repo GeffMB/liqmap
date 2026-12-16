@@ -17,12 +17,24 @@ function depsSite(s, flx){
     fundingFonte: "Binance",
     oi30: async () => (await json("https://fapi.binance.com/futures/data/openInterestHist?symbol=" + s + "&period=1d&limit=30")).map(x => +x.sumOpenInterest),
     oiFonte: "Binance",
-    flx: flx !== undefined ? flx : json("fluxos.json?t=" + Math.floor(Date.now() / 6e5)).catch(() => null)
+    flx: flx !== undefined ? flx : json("fluxos.json?t=" + Math.floor(Date.now() / 6e5)).catch(() => null),
+    // gatilho "à vista liderando": compra a mercado dos futuros por dia (o à vista vem das velas diárias da Binance)
+    futDia: json("https://fapi.binance.com/fapi/v1/klines?symbol=" + s + "&interval=1d&limit=10").catch(() => null),
+    dem: json("demanda.json?t=" + h).catch(() => null), acum: json("acumulacao.json?t=" + h).catch(() => null),
+    fdados: json("fundo-dados.json?t=" + h).catch(() => null), calib: json("fundo-calib.json?t=" + h).catch(() => null),
+    ant: lerEstado(s)
   };
 }
+const h = Math.floor(Date.now() / 36e5);
+// estado anterior de cada item (para a folga das faixas): guardado neste navegador
+function lerEstado(s){ try { return JSON.parse(localStorage.getItem("liqmap-fundo-est-" + s) || "{}"); } catch (e) { return {}; } }
+function salvarEstado(s, est){ try { localStorage.setItem("liqmap-fundo-est-" + s, JSON.stringify(est)); } catch (e) {} }
+async function contasLong(s){ try { const j = await json("https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=" + s + "&period=1h&limit=1"); return +j[0].longAccount * 100; } catch (e) { return null; } }
 async function calcular(s, flx){
-  const d = depsSite(s, flx); d.flx = await d.flx;
-  return window.RelCore.fundo(s, d);
+  const d = depsSite(s, flx); d.flx = await d.flx; d.contasLong = await contasLong(s);
+  const r = await window.RelCore.fundo(s, d);
+  if (r && r.est) salvarEstado(s, Object.assign({}, d.ant, r.est));
+  return r;
 }
 
 window.FundoCalc = {MOEDAS, calcular, depsSite, pr, pct, usd, num, hashRibbons: (...a) => window.RelCore.hashRibbons(...a)};

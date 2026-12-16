@@ -860,76 +860,46 @@ function hashRibbonsB(serie){
   const st = !cap && cruz && cruz.paraCima && dias <= 30 ? 2 : cap ? 1 : 0;
   return {st, valor: (st === 2 ? "fim da capitulação há " + dias + " dias" : cap ? "capitulação" + (cruz ? " há " + dias + " dias" : "") : "sem capitulação") + " (30d " + f2(u.m30, 0) + " vs 60d " + f2(u.m60, 0) + " EH/s)"};
 }
-async function calcFundo(m, comp = {}){
+// Painel de fundo do bot: o MESMO cálculo do site (RelCore.fundo — Zona × Gatilho, pesos, folga e "?"), com as fontes
+// que o servidor alcança: velas da Kraken, funding/OI pela Coinalyze (reserva: Gate/OKX/Hyperliquid) e os arquivos do site.
+// comp: dados já buscados para reaproveitar entre BTC e ETH (flx, fng, mvrv, hash, dem, acum, fdados, calib, d<M>, w<M>).
+const URL_SITE = "https://geffmb.github.io/liqmap/";
+async function compFundo(o = {}){
+  const h = Math.floor(Date.now() / 36e5), arq = n => pega(fetch(URL_SITE + n + "?t=" + h).then(r => r.ok ? r.json() : null));
+  return {flx: o.flx || pega(fetch(URL_FLUXOS).then(r => r.json())), fng: o.fng || pega(fetch("https://api.alternative.me/fng/?limit=7").then(r => r.json())),
+    mvrv: pega(fetch("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc,eth&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=60&start_time=" + new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10)).then(r => r.json())),
+    hash: pega(hashSerieB().then(s => s && s.length ? {s, fonte: "mempool.space / blockchain.com"} : null)),
+    dem: arq("demanda.json"), acum: arq("acumulacao.json"), fdados: arq("fundo-dados.json"), calib: arq("fundo-calib.json")};
+}
+async function calcFundo(m, comp = {}, bot = null){
   const M = MOEDAS_BOT[m]; if (!M.cm) return null;
-  const [w1, d1, mv, fng, flx, fund, ctx, hs] = await Promise.all([
-    comp["w" + m] || pega(kraken(m, 10080)), comp["d" + m] || pega(kraken(m, 1440)),
-    comp.mvrv || pega(fetch("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc,eth&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=40&start_time=" + new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10)).then(r => r.json())),
-    comp.fng || pega(fetch("https://api.alternative.me/fng/?limit=7").then(r => r.json())),
-    comp.flx || pega(fetch(URL_FLUXOS, {cf: {cacheTtl: 300}}).then(r => r.json())),
-    pega(fundingCEX(m)), pega(oiCEX(m)), comp.hash || pega(hashSerieB())
-  ]);
-  const oi = ctx;
-  const out = [], add = (nome, valor, st) => out.push({nome, valor, st});
-  const p = d1 ? d1[d1.length - 1].c : null;
-  // 1 MVRV
-  const pts = mv && mv.data ? mv.data.filter(x => x.asset === M.cm && x.CapMVRVCur != null) : [];
-  // a CoinMetrics publica 1 vez por dia com 1-2 dias de atraso: estima o MVRV de agora pelo preço realizado (preço do dia ÷ MVRV), que quase não muda em poucos dias
-  if (pts.length) { const u = pts[pts.length - 1], v0 = +u.CapMVRVCur, pu = +u.PriceUSD, rp = pu > 0 && v0 > 0 ? pu / v0 : null, v = rp && p ? p / rp : v0;
-    const dt = new Date(u.time).toLocaleDateString("pt-BR", {timeZone: "UTC", day: "2-digit", month: "2-digit"});
-    add("MVRV abaixo de 1", rp && p ? `~${f2(v)} agora (estimado; preço realizado ≈ ${P(rp)} · último dado da CoinMetrics ${f2(v0)} em ${dt})` : f2(v) + " (dado de " + dt + ")", v <= 1 ? 2 : v <= 1.3 ? 1 : 0); }
-  else add("MVRV abaixo de 1", "sem dado", -1);
-  // 2 média de 200 semanas
-  if (w1 && w1.length >= 200 && p) { const ms = smaB(w1.map(x => x.c), 200), d = (p / ms - 1) * 100; add("Preço perto da média de 200 semanas", pcB(d) + " da média (" + P(ms) + ")", d <= 5 ? 2 : d <= 20 ? 1 : 0); }
-  else add("Preço perto da média de 200 semanas", "sem dado", -1);
-  // 3 IFR
-  if (d1 && w1) { const rd = rsiB(d1.map(x => x.c)), rw = rsiB(w1.map(x => x.c)); add("IFR sobrevendido", "diário " + f2(rd, 1) + " · semanal " + f2(rw, 1), rd <= 30 || rw <= 35 ? 2 : rd <= 40 || rw <= 45 ? 1 : 0); }
-  else add("IFR sobrevendido", "sem dado", -1);
-  // 4 MACD diário
-  if (d1) { const mm = macdB(d1.map(x => x.c)); const st = mm && mm.linha < 0 && (mm.cruz === "cruzou p/ cima" || (mm.hist < 0 && mm.subindo2)) ? 2 : mm && mm.linha < 0 && mm.subindo ? 1 : 0;
-    add("MACD diário virando para cima", mm ? "hist. " + f2(mm.hist, 2) + (mm.linha < 0 ? " · abaixo de zero" : " · acima de zero") + (mm.cruz ? " · " + mm.cruz : mm.subindo ? " · subindo" : " · caindo") : "—", st); }
-  else add("MACD diário virando para cima", "sem dado", -1);
-  // 5 funding 3 dias (Hyperliquid, convertido para 8h)
-  if (fund) { const v = fund.v; add("Funding neutro ou negativo", f2(v, 4) + "% por 8h (média 3 dias, " + fund.fonte + ")", v <= 0 ? 2 : v <= 0.005 ? 1 : 0); }
-  else add("Funding neutro ou negativo", "sem dado", -1);
-  // 6 open interest vs pico (histórico guardado pelo próprio vigia)
-  if (oi) { const d = (oi.atual / oi.pico - 1) * 100; add("Alavancagem limpa (OI caiu)", pcB(d) + " do pico de " + oi.dias + " dias (" + oi.fonte + ")", d <= -15 ? 2 : d <= -8 ? 1 : 0); }
-  else add("Alavancagem limpa (OI caiu)", "—", -1);
-  // 7 medo e ganância
-  if (fng && fng.data) { const v = +fng.data[0].value; add("Medo extremo", v + "/100", v <= 25 ? 2 : v <= 40 ? 1 : 0); } else add("Medo extremo", "sem dado", -1);
-  // 8 ETFs
-  const e = flx && flx[M.etf] ? flx[M.etf].dias.filter(x => x.total != null) : [];
-  if (e.length >= 5) { const u = e.slice(-5), s = u.reduce((a, x) => a + x.total, 0), ul = u[u.length - 1].total; add("ETFs voltando a comprar", usB(s * 1e6, true) + " em 5 dias", s > 0 && ul > 0 ? 2 : s > 0 || ul > 0 ? 1 : 0); }
-  else add("ETFs voltando a comprar", "sem dado", -1);
-  // 9 stablecoins
-  const sr = flx && flx.stables ? flx.stables.serie : [];
-  if (sr.length >= 8) { const d = (sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100; add("Stablecoins crescendo", pcB(d, 2) + " em 7 dias", d > 0.5 ? 2 : d > 0 ? 1 : 0); }
-  else add("Stablecoins crescendo", "sem dado", -1);
-  // 10 corretoras (só moedas)
-  const cx = flx && flx.cex ? cexOk(flx.cex) : [], foraCx = flx && flx.cex ? cexFora(flx.cex) : [];
-  if (cx.length) { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7 ?? 0), 0), s1 = cx.reduce((a, c) => a + (c.d1_mo ?? c.d1 ?? 0), 0); add("Moedas saindo das corretoras", usB(s7, true) + " em 7 dias" + (foraCx.length ? " (sem " + foraCx.join(", ") + ": fora da leitura atual)" : ""), s7 < 0 ? 2 : s1 < 0 ? 1 : 0); }
-  else add("Moedas saindo das corretoras", "sem dado", -1);
-  // 11 Hash Ribbons (mineradores do BTC; vale também para o ETH)
-  const hr = hs ? hashRibbonsB(hs) : null;
-  if (hr) add("Mineradores saindo da capitulação (Hash Ribbons)", hr.valor, hr.st); else add("Mineradores saindo da capitulação (Hash Ribbons)", "sem dado", -1);
-  return {out, n: out.filter(x => x.st === 2).length, meio: out.filter(x => x.st === 1).length, preco: p};
+  const c = comp.dem !== undefined ? comp : Object.assign(await compFundo(comp), comp);
+  const [w1, d1, flx, fund, oi, fng, mvrv, hash, dem, acum, fdados, calib] = await Promise.all([c["w" + m] || pega(kraken(m, 10080)), c["d" + m] || pega(kraken(m, 1440)),
+    c.flx, pega(fundingCEX(m)), pega(oiCEX(m)), c.fng, c.mvrv, c.hash, c.dem, c.acum, c.fdados, c.calib]);
+  let oiPico = oi ? {d: (oi.atual / oi.pico - 1) * 100, dias: oi.dias, fonte: oi.fonte} : null;
+  if (!oiPico && bot) { const h = (bot.oiHist || {})[m] || []; if (h.length >= 7) { const pico = Math.max(...h.map(x => x[1])); oiPico = {d: (h[h.length - 1][1] / pico - 1) * 100, dias: h.length, fonte: "Hyperliquid"}; } }
+  const vc = k => Array.isArray(k) && k.length ? k.map(x => ({t: x.t, c: x.c})) : null;
+  const f = await RelCore.fundo(M.s, {flx, dia: vc(d1), sem: vc(w1), fngJ: fng, mvrvJ: mvrv, hashS: hash, dem, acum, fdados, calib,
+    funding: async () => fund && fund.v != null ? [fund.v] : null, fundingFonte: fund ? fund.fonte : "", oiPico: oiPico || {erro: "sem open interest agora"},
+    spotFut: comp.spotFut || {erro: "à vista × futuros só no relatório"}, contasLong: comp.contasLong, ant: bot && bot.fundoEst && bot.fundoEst[m] || {}, urlBase: URL_SITE});
+  if (!f) return null;
+  f.n = f.zona.n + f.gat.n; f.meio = f.zona.meio + f.gat.meio; f.cat = f.leitura.cat;
+  if (bot) { bot.fundoEst = bot.fundoEst || {}; bot.fundoEst[m] = Object.assign({}, bot.fundoEst[m] || {}, f.est); }
+  return f;
 }
-// alavancagem: guarda 1 foto por dia do OI da Hyperliquid (em moedas) e compara com o pico de 30 dias
-function aplicarOI(f, m, bot){
-  const h = (bot.oiHist || {})[m] || [];
-  const item = f.out.find(x => x.nome.startsWith("Alavancagem"));
-  if (item && item.st !== -1) return;   // já veio da corretora
-  if (!item || h.length < 7) { if (item) item.valor = "juntando histórico (" + h.length + " de 7 dias)"; return; }
-  const pico = Math.max(...h.map(x => x[1])), atual = h[h.length - 1][1], d = (atual / pico - 1) * 100;
-  item.valor = pcB(d) + " do pico de " + h.length + " dias (Hyperliquid)"; item.st = d <= -15 ? 2 : d <= -8 ? 1 : 0;
-  f.n = f.out.filter(x => x.st === 2).length; f.meio = f.out.filter(x => x.st === 1).length;
-}
-const faixaFundo = n => n >= 7 ? "sinais fortes de fundo" : n >= 4 ? "zona de atenção" : "longe de um fundo";
+function aplicarOI(){}   // (o open interest da Hyperliquid agora entra direto em calcFundo)
+const faixaFundo = f => f && f.leitura ? f.leitura.txt : "—";
 function textoFundo(m, f){
-  return `🎯 Painel de fundo ${m}: ${f.n}/${f.out.length} ✅${f.meio ? " (+" + f.meio + " ⚠️)" : ""} — ${faixaFundo(f.n)}\n` +
-    f.out.map(x => `${x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "…"} ${x.nome}: ${x.valor}`).join("\n") +
-    (f.out.some(x => x.st === -1) ? `\n\n(… = fonte fora do ar agora; tente de novo em alguns minutos.)` : "") +
-    `\n\nFontes do bot: preço spot da Kraken (reserva: OKX); funding e OI da corretora indicada em cada linha. Diferenças pequenas para o site são normais.`;
+  const ic = x => x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "?";
+  const L = [`🎯 Painel de fundo ${m}: ${RelCore.placarFundo(f)}`, `→ ${f.leitura.txt}`];
+  if (f.leitura.falta.length && f.leitura.cat !== "longe") L.push(`Falta para confirmar a virada: ${f.leitura.falta.join("; ")}.`);
+  if (f.leitura.hist) { const h = f.leitura.hist; L.push(`Histórico (desde ${h.desde}): com essa leitura, ${m} mais alto 90 dias depois em ${Math.round(h.alta90)}% das vezes (mediana ${RelCore.pc(h.ret90)}).`); }
+  for (const [g, tit] of [["zona", "ZONA — está barato?"], ["gatilho", "GATILHO — a virada começou?"], ["contexto", "Contexto (fora da nota)"]]) {
+    const it = f.out.filter(x => x.grupo === g); if (!it.length) continue;
+    L.push("", tit); for (const x of it) L.push(`${ic(x)} ${x.nome}: ${x.valor}`); }
+  if (f.out.some(x => x.st === -1)) L.push("", "? = fonte fora do ar ou dado incompleto agora (fica fora da conta).");
+  L.push("", "Zona enche semanas antes do fundo; o Gatilho diz quando a virada começou. Fontes do bot: Kraken, Coinalyze (Binance), CoinMetrics, BGeometrics e as páginas do site.");
+  return L.join("\n");
 }
 
 // ---------- relatório ----------
@@ -1045,7 +1015,12 @@ async function textoRelatorio(m, dados, bot, extra = null){
     M.cm ? pega(RelCore.fundo(s, {flx, dia: dz && dz.D1 && dz.D1.length >= 200 ? dz.D1 : null, sem: Array.isArray(w1) && w1.length >= 200 ? w1 : null,
       funding: async () => { if (dz && dz.fH && dz.fH.length) return dz.fH.map(x => fundPct(+x.c)); const f = await fundingCEX(m); return f && f.v != null ? [f.v] : null; },
       fundingFonte: dz && dz.fH ? "Binance, pela Coinalyze" : "Hyperliquid",
-      oi30: async () => oiD && oiD.length ? oiD.map(x => x.q) : null, oiFonte: "Binance, pela Coinalyze"})) : Promise.resolve(null),
+      oi30: async () => oiD && oiD.length ? oiD.map(x => x.q) : null, oiFonte: "Binance, pela Coinalyze",
+      dem, acum: acumP, urlBase: SITE, ant: bot && bot.fundoEst && bot.fundoEst[m] || {}, contasLong: lsU ? +lsU.l : undefined,
+      // gatilho "à vista liderando": compra a mercado líquida (US$) do à vista (Binance) × futuros (Binance, pela Coinalyze)
+      spotFut: (() => { const liq = (k, n) => k && k.length >= n && k[k.length - 1].b != null && isFinite(k[k.length - 1].b) ? k.slice(-n).reduce((a, x) => a + 2 * x.b - x.q, 0) : null;
+        const sp7 = fluxoSpot && !semAgr(sd1) ? liq(SD1, 7) : null; if (sp7 == null) return {erro: bnBloq ? "a Binance à vista bloqueou o servidor agora" : "sem velas à vista"};
+        return {sp7, sp1: liq(SD1, 1), f7: dz ? liq(dz.D1, 7) : null, f1: dz ? liq(dz.D1, 1) : null, fonte: "Binance"}; })()})) : Promise.resolve(null),
     RelCore.extras({simb: s, base: m, preco, carteiras: cart, hl: !!M.hl})]);
   const notas = [];
   if (dz) notas.push("velas, tendência, níveis, fluxo, open interest e funding dos futuros da Binance pela Coinalyze", "top traders e basis exatos da Binance só no relatório do site (a Binance bloqueia o servidor do bot)");
@@ -1223,7 +1198,7 @@ async function comando(env, b, cmd, m, args){
     if (/^(ifr|rsi|macd|mms200|mme21|fecha|fechar|fechamento)$/i.test(partes[0])) { if (/^rsi$/i.test(partes[0])) partes[0] = "ifr"; return enviar(await criarAlertaInd(env, b, m, partes)); }
     return enviar(await criarAlerta(env, m, args));
   }
-  if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return enviar("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m); aplicarOI(f, m, b.bot); return enviar(textoFundo(m, f)); }
+  if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return enviar("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m, {}, b.bot); return enviar(textoFundo(m, f)); }
   if (cmd === "relatorio") { const t = await textoRelatorio(m, b.dados, b.bot, {env, b}); guardarRel(TG.chat, m, t); return enviar(t, botoesCopiar(m)); }
 }
 
@@ -1259,12 +1234,12 @@ async function automaticosBot(env, b, agoraS){
       try {
         const flx = pega(fetch(URL_FLUXOS).then(r => r.json())), fng = pega(fetch("https://api.alternative.me/fng/?limit=7").then(r => r.json())), ctx = pega(hlCtx());
         const L = [`☀️ Bom dia! Resumo LiqMap — ${dataBRT(agoraS * 1000, false)}`];
+        const cf = await compFundo({flx, fng});
         for (const m of ["BTC", "ETH"]) {
           const d1 = await pega(kraken(m, 1440)), w1 = await pega(kraken(m, 10080));
-          const f = await calcFundo(m, {["d" + m]: Promise.resolve(d1), ["w" + m]: Promise.resolve(w1), flx, fng, ctx});
-          if (f) { aplicarOI(f, m, bot); if (!f.out.some(x => x.st === -1 && !x.nome.startsWith("Alavancagem"))) { bot.fundo = bot.fundo || {}; bot.fundo[m] = f.n; } }
+          const f = await pega(calcFundo(m, Object.assign({["d" + m]: Promise.resolve(d1), ["w" + m]: Promise.resolve(w1)}, cf), bot));
           if (d1) { const c = d1.map(k => k.c), pp = c[c.length - 1], r = rsiB(c);
-            L.push("", `${m}: ${P(pp)} (24h ${pcB((pp / c[c.length - 2] - 1) * 100)}, 7d ${pcB((pp / c[c.length - 8] - 1) * 100)}) · IFR diário ${f2(r, 0)}` + (f ? `\n🎯 Fundo ${f.n}/${f.out.length} ✅ — ${faixaFundo(f.n)}` : "")); }
+            L.push("", `${m}: ${P(pp)} (24h ${pcB((pp / c[c.length - 2] - 1) * 100)}, 7d ${pcB((pp / c[c.length - 8] - 1) * 100)}) · IFR diário ${f2(r, 0)}` + (f ? `\n🎯 Fundo: ${RelCore.placarFundo(f)} — ${faixaFundo(f)}` : "")); }
         }
         const x = await ctx; if (x) L.push("", `Funding (8h): BTC ${f2(+x.BTC.funding * 800, 4)}% · ETH ${f2(+x.ETH.funding * 800, 4)}%`);
         const fg = await fng; if (fg && fg.data) L.push(`Medo e Ganância: ${fg.data[0].value}/100 (${fg.data[0].value_classification})`);
@@ -1292,14 +1267,16 @@ async function automaticosBot(env, b, agoraS){
     else if (min % 30 === 7) {
       pesado = true;
       try {
-        const flx = pega(fetch(URL_FLUXOS).then(r => r.json())), fng = pega(fetch("https://api.alternative.me/fng/?limit=7").then(r => r.json())), ctx = pega(hlCtx());
-        bot.fundo = bot.fundo || {};
+        const comp = await compFundo();
+        bot.fundoCat = bot.fundoCat || {};
         for (const m of ["BTC", "ETH"]) {
-          const f = await calcFundo(m, {flx, fng, ctx}); if (!f) continue; aplicarOI(f, m, bot);
-          if (f.out.some(x => x.st === -1 && !x.nome.startsWith("Alavancagem"))) continue;   // fonte fora do ar: não compara (evita aviso falso)
-          const ant = bot.fundo[m], fx = n => n >= 7 ? 2 : n >= 4 ? 1 : 0;
-          if (ant != null && fx(ant) !== fx(f.n)) { await paraTodos(`🎯 Painel de fundo ${m} mudou: ${ant} → ${f.n}/${f.out.length} ✅ — agora "${faixaFundo(f.n)}".\n\n` + textoFundo(m, f), atalhos(m)); feitos.push("fundo " + m); }
-          if (ant !== f.n) { bot.fundo[m] = f.n; mudou = true; }
+          const f = await calcFundo(m, comp, bot); if (!f) continue; mudou = true;   // (estado das faixas guardado em bot.fundoEst)
+          // com muita fonte fora do ar, não compara (evita aviso falso)
+          if (f.zona.sem + f.gat.sem >= 3) continue;
+          const ant = bot.fundoCat[m], ORD = ["longe", "atencao", "barato", "virando", "fundo"];
+          if (ant && ant !== f.cat) { const sobe = ORD.indexOf(f.cat) > ORD.indexOf(ant);
+            await paraTodos(`🎯 Painel de fundo ${m} mudou ${sobe ? "para melhor" : "para pior"}: agora "${f.leitura.txt}".\n\n` + textoFundo(m, f), atalhos(m)); feitos.push("fundo " + m); }
+          bot.fundoCat[m] = f.cat;
         }
       } catch (e) { console.log("fundo", e.message); }
     }
@@ -1473,19 +1450,18 @@ async function enviarGrafico(m, args, dados, chat = TG.chat){
 async function textoSemana(bot, bu, agoraS){
   const flx = pega(fetch(URL_FLUXOS).then(r => r.json())), fng = pega(fetch("https://api.alternative.me/fng/?limit=8").then(r => r.json())), ctx = pega(hlCtx());
   const L = [`🗓 Fechamento da semana — ${dataBRT(agoraS * 1000, false)}`];
-  bot.fundo = bot.fundo || {};
+  let cfS = null;
   for (const m of ["BTC", "ETH"]) {
     const d1 = await pega(kraken(m, 1440)), w1 = await pega(kraken(m, 10080));
     if (!d1) continue;
     const seg = Date.UTC(...(() => { const d = new Date(agoraS * 1000 + 3600e3); const dia = (d.getUTCDay() + 6) % 7; return [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dia]; })());
     const sem = d1.filter(k => k.t >= seg - 7 * 864e5 && k.t < seg);
     const ab = sem.length ? sem[0].o : d1[d1.length - 8].c, fe = d1[d1.length - 1].c;
-    const f = await calcFundo(m, {["d" + m]: Promise.resolve(d1), ["w" + m]: Promise.resolve(w1), flx, fng, ctx});
-    if (f) aplicarOI(f, m, bot);
+    const f = await pega(calcFundo(m, Object.assign({["d" + m]: Promise.resolve(d1), ["w" + m]: Promise.resolve(w1)}, await (cfS = cfS || compFundo({flx, fng}))), bot));
     const ant = (bot.fundoSem || {})[m];
     L.push("", `${m}: ${P(fe)} · semana ${pcB((fe / ab - 1) * 100)}` + (sem.length ? ` · máx ${P(Math.max(...sem.map(k => k.h)))} / mín ${P(Math.min(...sem.map(k => k.l)))}` : ""));
     if (w1 && w1.length >= 200) { const ms = smaB(w1.map(k => k.c), 200); L.push(`Média de 200 semanas: ${P(ms)} (preço ${pcB((fe / ms - 1) * 100)}) · IFR semanal ${f2(rsiB(w1.map(k => k.c)), 1)}`); }
-    if (f) { L.push(`🎯 Fundo ${f.n}/${f.out.length}${ant != null ? ` (semana passada ${ant})` : ""} — ${faixaFundo(f.n)}`); bot.fundoSem = bot.fundoSem || {}; bot.fundoSem[m] = f.n; }
+    if (f) { const pl = `zona ${f.zona.n}/${f.zona.t} · gatilho ${f.gat.n}/${f.gat.t}`; L.push(`🎯 Fundo: ${pl}${ant != null && typeof ant === "string" ? ` (semana passada ${ant})` : ""} — ${faixaFundo(f)}`); bot.fundoSem = bot.fundoSem || {}; bot.fundoSem[m] = pl; }
   }
   const fl = await flx;
   if (fl) {
@@ -1740,7 +1716,7 @@ async function atenderConvidado(env, b, c, upd){
   const atal = {reply_markup: {inline_keyboard: atalhos(m).reply_markup.inline_keyboard.map(l => l.filter(x => !x.callback_data.startsWith("analise")))}};
   if (cmd === "preco") return diga(await textoPreco(m, dados), atal);
   if (cmd === "grafico") return enviarGrafico(m, args, dados, c.chat);
-  if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return diga("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m); aplicarOI(f, m, b.bot); return diga(textoFundo(m, f)); }
+  if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return diga("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m, {}, b.bot); return diga(textoFundo(m, f)); }
   if (cmd === "relatorio") { const t = (await textoRelatorio(m, dados, b.bot)).replace("6) MINHAS LINHAS", "6) MEUS ALERTAS"); guardarRel(c.chat, m, t); return diga(t, botoesCopiar(m)); }
   if (cmd === "alerta") {
     const h = await pega(kraken(m, 60)), ref = h ? h[h.length - 1].c : null;
@@ -2125,7 +2101,7 @@ async function conferir(m, b){
         out.liq = {h1: s(1), h4: s(4), h24: s(24), fonte: [...new Set(mk.map(nome))].join(", ")}; }
     } catch (e) { out.erroCZ = e.message; }
   } else out.fontes.push("sem Coinalyze (só Gate e Hyperliquid)");
-  if (MOEDAS_BOT[m].cm && !(b && b.semFundo)) { try { const f = await calcFundo(m); aplicarOI(f, m, b.bot); out.fundo = {n: f.n, meio: f.meio, itens: f.out.map(x => ({nome: x.nome, st: x.st, valor: x.valor}))}; } catch (e) {} }
+  if (MOEDAS_BOT[m].cm && !(b && b.semFundo)) { try { const f = await calcFundo(m, {}, b.bot); out.fundo = {zona: f.zona, gat: f.gat, cat: f.cat, itens: f.out.map(x => ({nome: x.nome, grupo: x.grupo, st: x.st, valor: x.valor}))}; } catch (e) {} }
   return out;
 }
 
@@ -2251,11 +2227,16 @@ const STATUS = (dp, doi, min) => { const lim = 0.025 * Math.sqrt(min / 5), p = d
 const leituraBaleias = (pctl, delta) => pctl == null ? "" : pctl >= 90 ? (delta >= 0 ? "baleias bem mais compradas que o varejo (extremo de 30 dias): costuma anteceder altas forçadas (short squeeze)" : "o varejo segue mais comprado, mas a diferença é das menores em 30 dias (baleias aumentando em relação ao varejo)")
   : pctl <= 10 ? "varejo muito mais comprado que as baleias (extremo de 30 dias): costuma anteceder quedas (longs do varejo como combustível)" : "dentro da faixa normal dos últimos 30 dias";
 
-// ---------- painel de fundo (mesmo cálculo no site e no bot) ----------
-// deps: {funding(): [% por 8h…] | null, fundingFonte, oi30(): [moedas por dia…] | null, oiFonte, flx (fluxos.json)}
+// ===== Painel de fundo em duas partes (dez/2026) =====
+// ZONA (valor) responde "está barato?"; GATILHO (fluxo) responde "a virada começou?". Itens de CONTEXTO aparecem,
+// mas não entram na nota. Cada item tem peso (ajustado pelo teste com o histórico em fundo-calib.json, quando existir),
+// faixa com folga (só sai de ✅/⚠️ se passar do limite com margem: evita oscilar por centésimos — precisa do estado
+// anterior em deps.ant) e fica "?" (fora da conta) quando a fonte falha ou o dado está incompleto/velho.
+// avaliarFundo() é puro (sem buscar nada): o mesmo código roda no site, no bot e no teste histórico (fundo_teste.js).
 const MOEDAS_FUNDO = {BTCUSDT: {nome: "BTC", cm: "btc", etf: "etfBtc"}, ETHUSDT: {nome: "ETH", cm: "eth", etf: "etfEth"}};
 const usdM = x => { const a = Math.abs(x), s = x < 0 ? "−" : "+"; return s + "$" + (a >= 1e9 ? (a / 1e9).toFixed(2) + "B" : a >= 1e6 ? (a / 1e6).toFixed(1) + "M" : (a / 1e3).toFixed(0) + "K"); };
 const prF = p => p >= 1000 ? f2(p, 0) : f2(p, 2);
+const btcN = v => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v)).toLocaleString("pt-BR") + " BTC";
 async function hashSerie(){
   try { const d = await J("https://mempool.space/api/v1/mining/hashrate/6m");
     const s = (d.hashrates || []).map(x => [x.timestamp * 1000, x.avgHashrate / 1e18]).filter(x => x[1] > 0);
@@ -2264,6 +2245,7 @@ async function hashSerie(){
   const s = (d.values || []).map(x => [x.x * 1000, x.y / 1e6]).filter(x => x[1] > 0);
   if (s.length < 60) throw new Error("hashrate com poucos dados"); return {s, fonte: "blockchain.com"};
 }
+// Hash Ribbons: capitulação = média de 30 dias do hashrate abaixo da de 60. Devolve o estado atual e o último cruzamento.
 function hashRibbons(serie){
   const s = serie.slice().sort((a, b) => a[0] - b[0]);
   const media = (i, dias) => { const t0 = s[i][0] - dias * DIA; let soma = 0, n = 0; for (let j = i; j >= 0 && s[j][0] > t0; j--) { soma += s[j][1]; n++; } return soma / n; };
@@ -2272,94 +2254,192 @@ function hashRibbons(serie){
   const u = r[r.length - 1], cap = u.m30 < u.m60;
   let cruz = null; for (let i = r.length - 1; i > 0; i--) { const a = r[i - 1].m30 < r[i - 1].m60, b = r[i].m30 < r[i].m60; if (a !== b) { cruz = {t: r[i].t, paraCima: a && !b}; break; } }
   const dias = cruz ? Math.round((u.t - cruz.t) / DIA) : null, diasHist = Math.round((u.t - r[0].t) / DIA);
-  const st = !cap && cruz && cruz.paraCima && dias <= 30 ? 2 : cap ? 1 : 0;
-  const valor = st === 2 ? "fim da capitulação há " + dias + " dia" + (dias === 1 ? "" : "s")
+  const st = !cap && cruz && cruz.paraCima && dias <= 30 ? 2 : cap ? 1 : 0;   // (formato antigo, mantido para quem ainda usa)
+  const valor = !cap && cruz && cruz.paraCima && dias <= 30 ? "fim da capitulação há " + dias + " dia" + (dias === 1 ? "" : "s")
     : cap ? "mineradores em capitulação " + (cruz ? "há " + dias + " dia" + (dias === 1 ? "" : "s") : "há mais de " + diasHist + " dias")
     : "sem capitulação" + (cruz && cruz.paraCima ? " (saiu há " + dias + " dias)" : "");
-  return {st, valor, m30: u.m30, m60: u.m60, dif: (u.m30 / u.m60 - 1) * 100};
+  return {st, valor, cap, dias, diasHist, paraCima: !!(cruz && cruz.paraCima), m30: u.m30, m60: u.m60, dif: (u.m30 / u.m60 - 1) * 100};
 }
-const META_FUNDO = {
-  "MVRV abaixo de 1": ["✅ ≤ 1,00 · ⚠️ ≤ 1,30", "Preço de mercado ≤ preço médio pago por todos: a maioria dos investidores está no prejuízo. Historicamente só acontece perto de fundos."],
-  "Preço perto da média de 200 semanas": ["✅ até +5% · ⚠️ até +20%", s => s === "BTCUSDT" ? "A média de ~4 anos (um ciclo inteiro) foi o piso de praticamente todos os fundos do BTC." : "No ETH ela é uma referência mais fraca: foi rompida para baixo nos fundos de 2018 e 2022. Vale olhar junto com a do BTC (ao lado), que costuma puxar o mercado."],
-  "IFR (RSI) sobrevendido": ["✅ diário ≤ 30 ou semanal ≤ 35 · ⚠️ diário ≤ 40 ou semanal ≤ 45", "Vendas esticadas demais: o diário abaixo de 30 ou o semanal abaixo de 35 marcam exaustão vendedora."],
-  "MACD diário virando para cima": ["✅ abaixo de zero e virando (cruzou o sinal ou 2 dias subindo) · ⚠️ 1 dia subindo", "Abaixo de zero e com o histograma subindo: a força vendedora está perdendo fôlego, costuma anteceder a virada."],
-  "Funding neutro ou negativo": ["✅ ≤ 0 · ⚠️ ≤ 0,005% (neutro é 0,01%)", "Funding negativo = vendidos pagando para manter o short: o mercado está pessimista e alavancado na venda, combustível para alta."],
-  "Alavancagem limpa (open interest caiu)": ["✅ caiu 15% ou mais · ⚠️ caiu 8% ou mais", "Depois de uma limpeza de posições (liquidações), sobra menos combustível para quedas forçadas."],
-  "Medo extremo": ["✅ ≤ 25 · ⚠️ ≤ 40", "Fundos costumam se formar quando quase todo mundo está com medo (\"compre quando há sangue nas ruas\")."],
-  "ETFs voltando a comprar": ["✅ 5 dias positivos no total e último dia positivo · ⚠️ um dos dois", "Dinheiro institucional (BlackRock, Fidelity…) voltando a entrar costuma marcar o fim da pressão vendedora."],
-  "Stablecoins crescendo": ["✅ acima de +0,5% · ⚠️ acima de 0%", "Mais dólares digitais emitidos = dinheiro novo esperando para comprar cripto."],
-  "Moedas saindo das corretoras": ["✅ saída de moedas em 7 dias · ⚠️ saída só nas últimas 24h", "Saída líquida de moedas (BTC, ETH…) das corretoras = gente tirando para guardar (acumulação), menos oferta disponível para venda. Stablecoins ficam de fora: dólar digital entrando é dinheiro para comprar, sinal positivo."],
-  "Mineradores saindo da capitulação (Hash Ribbons)": ["✅ média de 30 dias voltou acima da de 60 nos últimos 30 dias · ⚠️ capitulação em curso", s => (s === "BTCUSDT" ? "" : "O ETH não tem mineração: vale o sinal do BTC, que puxa o mercado. ") + "Quando o BTC fica abaixo do custo de produção, mineradores desligam máquinas e vendem reservas (capitulação: média de 30 dias do hashrate abaixo da de 60). A volta da média de 30 dias para cima marca o fim dessa venda forçada e foi um dos sinais de compra mais confiáveis do BTC."]
-};
+// faixa com folga. menor = "quanto menor, melhor" (ex.: MVRV). ok/perto = limites de ✅/⚠️; fo = folga para SAIR do estado anterior.
+function faixa(v, ok, perto, fo, ant, menor = true){
+  if (!menor) return faixa(-v, -ok, -perto, fo, ant, true);
+  let st = v <= ok ? 2 : v <= perto ? 1 : 0;
+  if (ant === 2 && st < 2 && v <= ok + fo) st = 2;
+  else if (ant >= 1 && st === 0 && v <= perto + fo) st = 1;
+  return st;
+}
+const eBTC = s => s === "BTCUSDT", c0 = M => M.nome.toLowerCase();
+// cada item: id, nome, grupo(s), peso(s), regra, porque, aval(inp, ant, s) → {st 2/1/0/-1, valor, detalhe}
+const ITENS_FUNDO = [
+  // ---------- ZONA: está barato? ----------
+  {id: "mvrv", nome: "MVRV abaixo de 1", grupo: () => "zona", peso: () => 2, regra: "✅ ≤ 1,00 · ⚠️ ≤ 1,30 (sai do ✅ só acima de 1,05)",
+    porque: "Preço de mercado ≤ preço médio pago por todos: a maioria dos investidores está no prejuízo. Historicamente só acontece perto de fundos.",
+    aval: (x, a) => { const m = x.mvrv; if (!m || m.erro) return null; if (m.velho) return {st: -1, valor: f2(m.v), detalhe: "dado da CoinMetrics de " + m.dt + " (atrasado demais: fora da conta)"};
+      return {st: faixa(m.v, 1, 1.3, 0.05, a), valor: m.rp ? "~" + f2(m.v) + " agora" : f2(m.v), detalhe: m.rp ? `estimado com o preço atual · preço realizado ≈ $${f2(m.rp, 0)} · último dado da CoinMetrics ${f2(m.v0)} em ${m.dt}` : "dado de " + m.dt}; }},
+  {id: "m200", nome: "Preço perto da média de 200 semanas", grupo: () => "zona", peso: s => eBTC(s) ? 2 : 1, regra: "✅ até +5% · ⚠️ até +20% (folga de 3 p.p.)",
+    porque: s => eBTC(s) ? "A média de ~4 anos (um ciclo inteiro) foi o piso de praticamente todos os fundos do BTC." : "No ETH é uma referência mais fraca (rompida nos fundos de 2018 e 2022), por isso pesa menos. Vale olhar junto com a do BTC.",
+    aval: (x, a) => { const m = x.m200; if (!m || m.erro) return null; return {st: faixa(m.d, 5, 20, 3, a), valor: pc(m.d) + " da média", detalhe: "média 200 sem. " + prF(m.m) + " · preço " + prF(m.preco) + (m.btcD != null ? " · BTC: " + pc(m.btcD) + " da média dele" : "")}; }},
+  {id: "ifrw", nome: "IFR semanal sobrevendido", grupo: () => "zona", peso: () => 1, regra: "✅ semanal ≤ 35 · ⚠️ ≤ 45 (folga de 3)",
+    porque: "O IFR semanal abaixo de 35 marca exaustão vendedora de meses — característica de fundo de ciclo (o diário, mais rápido, entra no detalhe).",
+    aval: (x, a) => { const r = x.ifr; if (!r || r.erro || r.rw == null) return null; return {st: faixa(r.rw, 35, 45, 3, a), valor: "semanal " + f2(r.rw, 1), detalhe: "IFR 14 · diário " + f2(r.rd, 1)}; }},
+  {id: "medo", nome: "Medo extremo", grupo: () => "zona", peso: () => 1, regra: "✅ média de 7 dias ≤ 25 · ⚠️ ≤ 40 (folga de 5)",
+    porque: "Fundos se formam quando quase todo mundo está com medo. Usa a média de 7 dias para não oscilar com um dia isolado.",
+    aval: (x, a) => { const f = x.medo; if (!f || f.erro) return null; return {st: faixa(f.med7, 25, 40, 5, a), valor: Math.round(f.med7) + " / 100 (7 dias)", detalhe: "hoje " + f.v + " · índice de cripto em geral"}; }},
+  {id: "hashcap", nome: "Capitulação dos mineradores (Hash Ribbons)", grupo: s => eBTC(s) ? "zona" : "contexto", peso: () => 1, regra: "✅ em capitulação ou saiu há até 60 dias · ⚠️ médias quase cruzando (diferença ≤ 1%)",
+    porque: s => (eBTC(s) ? "" : "Dado do BTC (o ETH não tem mineração): só contexto, fora da nota. ") + "Mineradores vendendo reservas para pagar a operação (média de 30 dias do hashrate abaixo da de 60) acontece em preços deprimidos — zona de fundo.",
+    aval: (x) => { const h = x.hash; if (!h || h.erro) return null; const st = h.cap || (h.paraCima && h.dias <= 60) ? 2 : Math.abs(h.dif) <= 1 ? 1 : 0;
+      return {st, valor: h.valor, detalhe: "hashrate do BTC, média 30 dias " + f2(h.m30, 0) + " EH/s · 60 dias " + f2(h.m60, 0) + " EH/s (" + pc(h.dif) + ")" + (h.fonte ? " · " + h.fonte : "")}; }},
+  {id: "sopr", nome: "Prejuízo realizado (STH-SOPR)", grupo: s => eBTC(s) ? "zona" : "contexto", peso: () => 1, regra: "✅ média de 7 dias ≤ 0,97 · ⚠️ ≤ 1,00 (folga de 0,01)",
+    porque: s => (eBTC(s) ? "" : "Dado do BTC: só contexto para o ETH. ") + "STH-SOPR abaixo de 1 = quem comprou nos últimos ~5 meses está vendendo no PREJUÍZO (capitulação de quem chegou por último). Fundos costumam vir com essa venda forçada.",
+    aval: (x, a) => { const r = x.sopr; if (!r || r.erro) return null; if (r.velho) return {st: -1, valor: f2(r.v7, 3), detalhe: "dado de " + r.dt + " (atrasado: fora da conta)"};
+      return {st: faixa(r.v7, 0.97, 1, 0.01, a), valor: f2(r.v7, 3) + " (7 dias)", detalhe: "último " + f2(r.v, 3) + " em " + r.dt + " · BGeometrics"}; }},
+  // ---------- GATILHO: a virada começou? ----------
+  {id: "demanda", nome: "Demanda aparente de 30 dias virando", grupo: s => eBTC(s) ? "gatilho" : "contexto", peso: () => 2, regra: "✅ positiva e maior que há 7 dias · ⚠️ positiva ou subindo (mantém ✅ enquanto positiva)",
+    porque: s => (eBTC(s) ? "" : "Dado do BTC: só contexto para o ETH. ") + "Compra real absorvendo a oferta das moedas antigas. A volta da janela de 30 dias para o positivo costuma anteceder as recuperações.",
+    aval: (x, a) => { const d = x.demanda; if (!d || d.erro) return null; if (d.velho) return {st: -1, valor: btcN(d.d30), detalhe: "dado de " + d.dt + " (atrasado: fora da conta)"};
+      const pos = d.d30 > 0, sobe = d.d30 > d.d30a7; let st = pos && sobe ? 2 : pos || sobe ? 1 : 0; if (a === 2 && pos) st = 2;
+      return {st, valor: btcN(d.d30) + " em 30 dias", detalhe: "há 7 dias " + btcN(d.d30a7) + " (" + (sobe ? "subindo" : "caindo") + ") · " + d.dt}; }},
+  {id: "acum", nome: "Acumulação das grandes carteiras acima da média", grupo: s => eBTC(s) ? "gatilho" : "contexto", peso: () => 1, regra: "✅ variação de 30 dias positiva e acima da média de 30 dias · ⚠️ só acima da média",
+    porque: s => (eBTC(s) ? "" : "Dado do BTC: só contexto para o ETH. ") + "Carteiras de 10 a 10 mil BTC juntando moedas em ritmo acelerando (o cruzamento acima da média é o sinal que a CryptoQuant usa). Pode ter ruído de reorganização de custódia.",
+    aval: (x, a) => { const c = x.acum; if (!c || c.erro || c.m30 == null) return null; const acima = c.v30 > c.m30 - (a >= 1 ? Math.abs(c.m30) * 0.05 : 0);
+      return {st: acima && c.v30 > 0 ? 2 : acima ? 1 : 0, valor: btcN(c.v30) + " em 30 dias", detalhe: "média de 30 dias " + btcN(c.m30) + " · " + c.dt + (c.ruido ? " · ⚠️ possível reorganização de custódia" : "")}; }},
+  {id: "spot", nome: "À vista liderando os futuros", grupo: () => "gatilho", peso: () => 2, regra: "✅ 7 dias: compra a mercado no à vista positiva e maior que a dos futuros · ⚠️ um dos dois (ou só as últimas 24h)",
+    porque: "Compra de moeda de verdade (à vista) puxando, e não alavancagem: é o que sustenta uma virada. Alta só nos futuros costuma ser devolvida.",
+    aval: (x) => { const f = x.spot; if (!f || f.erro || f.sp7 == null) return null; const a1 = f.sp7 > 0, a2 = f.f7 == null || f.sp7 > f.f7, b1 = f.sp1 != null && f.sp1 > 0 && (f.f1 == null || f.sp1 > f.f1);
+      return {st: a1 && a2 ? 2 : a1 || a2 || b1 ? 1 : 0, valor: "à vista " + us(f.sp7, true) + " em 7 dias", detalhe: "futuros " + (f.f7 != null ? us(f.f7, true) : "—") + " · 24h: à vista " + (f.sp1 != null ? us(f.sp1, true) : "—") + " × futuros " + (f.f1 != null ? us(f.f1, true) : "—") + (f.fonte ? " · " + f.fonte : "")}; }},
+  {id: "alav", nome: "Alavancagem limpa", grupo: () => "gatilho", peso: () => 1, regra: "✅ open interest 15%+ abaixo do pico de 30 dias e varejo saindo · ⚠️ 8%+ abaixo (folga de 2 p.p.)",
+    porque: "Depois de uma limpeza de posições sobra menos combustível para quedas forçadas. Se o varejo ainda está muito comprado (65%+ das contas), a limpeza não terminou.",
+    aval: (x, a) => { const o = x.oi; if (!o || o.erro || o.d == null) return null; let st = faixa(o.d, -15, -8, 2, a); const v = x.contasLong;
+      const lotado = v != null && v >= 65; if (lotado && st === 2) st = 1;
+      return {st, valor: pc(o.d) + " do pico", detalhe: "open interest vs. o maior de " + (o.dias || 30) + " dias" + (o.fonte ? " (" + o.fonte + ")" : "") + (v != null ? " · contas compradas " + Math.round(v) + "%" + (lotado ? " (varejo ainda comprado)" : "") : "")}; }},
+  {id: "funding", nome: "Funding neutro ou negativo", grupo: () => "gatilho", peso: () => 1, regra: "✅ média de 3 dias ≤ 0 · ⚠️ ≤ 0,005% (folga de 0,002 p.p.; neutro é 0,01%)",
+    porque: "Funding negativo = vendidos pagando para manter o short: pessimismo alavancado na venda, combustível para alta.",
+    aval: (x, a) => { const f = x.funding; if (!f || f.erro || f.m == null) return null; return {st: faixa(f.m, 0, 0.005, 0.002, a), valor: (f.m < 0 ? "−" : "") + Math.abs(f.m).toFixed(4).replace(".", ",") + "%", detalhe: "média de 3 dias, por 8h" + (f.fonte ? " (" + f.fonte + ")" : "")}; }},
+  {id: "etf", nome: "ETFs comprando por vários pregões", grupo: () => "gatilho", peso: () => 1, regra: "✅ 5 pregões positivos no total, 3+ dias de entrada e o último positivo · ⚠️ total positivo ou os 2 últimos positivos",
+    porque: "Dinheiro institucional voltando de forma consistente. É um sinal atrasado (confirma a virada, raramente antecipa), por isso pesa pouco.",
+    aval: (x, a) => { const e = x.etf; if (!e || e.erro) return null; if (e.status && e.status !== "ok") return {st: -1, valor: "—", detalhe: "fonte com problema agora (fora da conta)"};
+      let st = e.soma > 0 && e.pos >= 3 && e.ult > 0 ? 2 : e.soma > 0 || e.ult2 ? 1 : 0; if (a === 2 && st < 2 && e.soma > 0 && e.pos >= 3) st = 2;
+      return {st, valor: usdM(e.soma * 1e6) + " em 5 pregões", detalhe: e.pos + " de 5 dias de entrada · último (" + e.dt + "): " + usdM(e.ult * 1e6) + (e.pend && e.pend.length ? " · ⚠️ " + e.pend.join(", ") + " ainda não informou" : "")}; }},
+  {id: "macd", nome: "MACD diário virando para cima", grupo: () => "gatilho", peso: () => 1, regra: "✅ abaixo de zero e virando (cruzou o sinal ou 2 dias subindo) · ⚠️ 1 dia subindo",
+    porque: "Abaixo de zero e com o histograma subindo: a força vendedora perdendo fôlego, costuma anteceder a virada.",
+    aval: (x) => { const m = x.macd; if (!m || m.erro) return null; const st = m.ab0 && (m.cruzou || (m.h < 0 && m.sub2)) ? 2 : m.ab0 && m.sub1 ? 1 : 0;
+      return {st, valor: "hist. " + (m.h >= 0 ? "+" : "") + f2(m.h, 2), detalhe: "linha MACD " + (m.ab0 ? "abaixo" : "acima") + " de zero" + (m.cruzou ? " · cruzou o sinal" : m.sub2 ? " · histograma subindo há 2+ dias" : m.sub1 ? " · histograma subiu hoje" : " · histograma caindo")}; }},
+  {id: "corr", nome: "Moedas saindo das corretoras", grupo: () => "gatilho", peso: () => 1, regra: "✅ saída da moeda em 7 dias · ⚠️ saída só nas últimas 24h · ? se alguma corretora grande ficou fora da leitura",
+    porque: "Gente tirando a moeda para guardar (acumulação): menos oferta à venda. Usa só a própria moeda (BTC ou ETH); stablecoins ficam à parte.",
+    aval: (x) => { const c = x.corr; if (!c || c.erro) return null; if (c.fora && c.fora.length) return {st: -1, valor: usdM(c.s7) + " em 7 dias", detalhe: c.fora.join(", ") + " fora da leitura atual (dado incompleto: fora da conta até a próxima atualização)"};
+      return {st: c.s7 < 0 ? 2 : c.s1 < 0 ? 1 : 0, valor: usdM(c.s7) + " em 7 dias", detalhe: c.n + " corretoras, só " + c.moeda + " · 24h: " + usdM(c.s1) + (c.semF && c.semF.length ? " · sem " + c.semF.join(", ") + " (leitura instável)" : "")}; }},
+  // ---------- CONTEXTO (não entra na nota) ----------
+  {id: "stable", nome: "Stablecoins crescendo", grupo: () => "contexto", peso: () => 0, regra: "✅ acima de +0,5% em 7 dias · ⚠️ acima de 0% (folga de 0,1 p.p.)",
+    porque: "Dinheiro novo esperando para comprar cripto. Contexto de liquidez: muda devagar e não marca o momento da virada.",
+    aval: (x, a) => { const t = x.stable; if (!t || t.erro) return null; return {st: faixa(t.d7, 0.5, 0, 0.1, a, false), valor: pc(t.d7, 2) + " em 7 dias", detalhe: "oferta total " + usdM(t.total).replace("+", "")}; }}
+];
+// pontuação: ✅ vale o peso inteiro, ⚠️ metade; "?" fica fora do total
+function pontuarFundo(out){
+  const g = nome => { const it = out.filter(x => x.grupo === nome), val = it.filter(x => x.st >= 0);
+    const pts = val.reduce((a, x) => a + x.peso * (x.st === 2 ? 1 : x.st === 1 ? 0.5 : 0), 0), max = val.reduce((a, x) => a + x.peso, 0);
+    return {n: val.filter(x => x.st === 2).length, meio: val.filter(x => x.st === 1).length, t: val.length, sem: it.length - val.length, total: it.length, pts, max, pct: max ? pts / max : null}; };
+  return {zona: g("zona"), gat: g("gatilho")};
+}
+// leitura pela % de pontos (com peso) da Zona e do Gatilho
+const catFundo = (z, g) => (z ?? 0) >= 0.6 ? ((g ?? 0) >= 0.5 ? "fundo" : (g ?? 0) >= 0.3 ? "virando" : "barato") : (z ?? 0) >= 0.35 ? "atencao" : "longe";
+function leituraFundo(zona, gat, out, calib, s){
+  const cat = catFundo(zona.pct, gat.pct);
+  const txt = {fundo: "fundo provável: barato e com a virada em andamento", virando: "barato e a virada começando — falta confirmar", barato: "barato, mas sem sinal de virada",
+    atencao: "zona de atenção (ficando barato)", longe: "longe de um fundo"}[cat];
+  const falta = out.filter(x => x.grupo === "gatilho" && x.st >= 0 && x.st < 2).sort((a, b) => b.peso - a.peso || a.st - b.st).slice(0, 3).map(x => x.nome.toLowerCase());
+  let hist = null;
+  const cb = calib && calib.moedas && calib.moedas[MOEDAS_FUNDO[s] ? MOEDAS_FUNDO[s].nome : ""];
+  if (cb && cb.faixas) { const f = cb.faixas.find(q => q.cat === cat); if (f && f.n >= 20) hist = f; }
+  return {cat, txt, falta, hist};
+}
+function avaliarFundo(inp, s, ant = {}, calib = null){
+  const pc0 = calib && calib.moedas && calib.moedas[MOEDAS_FUNDO[s] ? MOEDAS_FUNDO[s].nome : ""];
+  const out = [];
+  for (const it of ITENS_FUNDO) {
+    let r = null; try { r = it.aval(inp, ant[it.id], s); } catch (e) { r = null; }
+    const erro = inp[it.id === "ifrw" ? "ifr" : it.id === "alav" ? "oi" : it.id === "hashcap" ? "hash" : it.id];
+    if (!r) r = {st: -1, valor: "—", detalhe: "fonte indisponível agora" + (erro && erro.erro ? " (" + erro.erro + ")" : "")};
+    const peso = pc0 && pc0.pesos && pc0.pesos[it.id] != null ? pc0.pesos[it.id] : it.peso(s);
+    out.push(Object.assign({id: it.id, nome: it.nome, grupo: it.grupo(s), peso: it.grupo(s) === "contexto" ? 0 : peso, regra: it.regra, porque: typeof it.porque === "function" ? it.porque(s) : it.porque}, r));
+  }
+  const {zona, gat} = pontuarFundo(out), leitura = leituraFundo(zona, gat, out, calib, s);
+  const est = Object.fromEntries(out.filter(x => x.st >= 0).map(x => [x.id, x.st]));
+  return {out, zona, gat, leitura, est};
+}
+// texto curto do placar: "Zona 5/6 ✅ · Gatilho 1/7 ✅"
+const placarFundo = f => `Zona ${f.zona.n}/${f.zona.t} ✅` + (f.zona.meio ? ` (+${f.zona.meio} ⚠️)` : "") + ` · Gatilho ${f.gat.n}/${f.gat.t} ✅` + (f.gat.meio ? ` (+${f.gat.meio} ⚠️)` : "")
+  + (f.zona.sem + f.gat.sem ? ` · ${f.zona.sem + f.gat.sem} sem dado` : "");
+// série da acumulação (mesma conta da página e da seção 15): v30 e média de 30 dias das carteiras de 10 a 10 mil BTC
+function acumUltimo(A){
+  if (!A || !A.serie || A.serie.length < 70) return null;
+  const ult = [], D = A.serie.map(x => x.map((v, j) => { if (j && v != null) ult[j] = v; return j ? (v != null ? v : ult[j]) : v; })).map(x => ({d: x[0], soma: x[1] + x[2] + x[3], g: x[4], c100: x[2]}));
+  D.forEach((x, i) => { const a = D[i - 30]; x.v30 = a ? x.soma - a.soma : null; });
+  D.forEach((x, i) => { const w = D.slice(Math.max(0, i - 29), i + 1).map(q => q.v30).filter(v => v != null); x.m30 = w.length >= 20 ? w.reduce((a, b) => a + b, 0) / w.length : null; });
+  const u = D[D.length - 1], a30 = D[D.length - 31], dg = u.g - a30.g, d100 = u.c100 - a30.c100;
+  return {v30: u.v30, m30: u.m30, dt: u.d.split("-").reverse().join("/"), ruido: Math.abs(dg) > 50000 && Math.sign(dg) !== Math.sign(d100), t: Date.parse(u.d)};
+}
+// líquido comprado a mercado (US$) a partir de velas cruas da Binance (x[7] volume em US$, x[10] parte comprada)
+const liqVelas = (k, n) => { if (!Array.isArray(k) || k.length < n || !Array.isArray(k[0]) || k[k.length - 1][10] == null) return null; return k.slice(-n).reduce((a, x) => a + 2 * +x[10] - +x[7], 0); };
+// deps: {fngJ, mvrvJ (pode trazer btc e eth juntos), hashS {s, fonte} — já buscados, para não repetir consultas;
+//        funding(): [% por 8h] | null, fundingFonte, oi30(): [moedas por dia] | null, oiPico {d, dias, fonte}, oiFonte, flx, dem, acum, fdados,
+//        dia/sem (velas {t,c} já prontas), spotFut {sp7, f7, sp1, f1, fonte} | futDia (velas cruas dos futuros 1d), contasLong (%), ant {id: st}, calib, urlBase}
 async function fundo(s, deps = {}){
   const M = MOEDAS_FUNDO[s]; if (!M) return null;
   const vis = "https://data-api.binance.vision/api/v3/klines?symbol=", velas = k => k.map(x => ({t: +x[0], c: +x[4]}));
-  const er = p => p.catch(e => e instanceof Error ? e : new Error(String(e)));
-  const [kd, kw, fund, oi, fng, flx, mvrv, hash, kb] = await Promise.all([
+  const er = p => Promise.resolve(p).catch(e => e instanceof Error ? e : new Error(String(e)));
+  const arq = (v, nome) => v !== undefined ? v : deps.urlBase ? J(deps.urlBase + nome + "?t=" + Math.floor(Date.now() / 36e5)).catch(() => null) : null;
+  const [kd, kw, fund, oi, fng, flx, mvrv, hash, kb, dem, acum, fdd, calib, futD] = await Promise.all([
     deps.dia ? Promise.resolve(deps.dia) : er(J(vis + s + "&interval=1d&limit=400")), deps.sem ? Promise.resolve(deps.sem) : er(J(vis + s + "&interval=1w&limit=500")),
-    er(Promise.resolve(deps.funding ? deps.funding() : null)), er(Promise.resolve(deps.oi30 ? deps.oi30() : null)),
-    er(J("https://api.alternative.me/fng/?limit=7")), er(Promise.resolve(deps.flx || null)),
-    er(J("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=" + M.cm + "&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=100&start_time=" + new Date(Date.now() - 20 * DIA).toISOString().slice(0, 10))),
-    er(hashSerie()), s !== "BTCUSDT" ? er(J(vis + "BTCUSDT&interval=1w&limit=200")) : Promise.resolve(null)]);
-  const erro = x => x instanceof Error || x == null;
-  const out = [], add = o => out.push(o);
-  const falta = (nome, e) => add({nome, valor: "—", detalhe: "fonte indisponível agora" + (e instanceof Error && e.message ? " (" + e.message + ")" : ""), st: -1});
-  const vv = x => x[0] && x[0].t != null ? x.map(k => ({t: k.t, c: k.c})) : velas(x);   // aceita velas já prontas ({t, c}) ou da Binance
-  const D = erro(kd) ? null : vv(kd), W = erro(kw) ? null : vv(kw), preco = D ? D[D.length - 1].c : null;
-  { const nome = "MVRV abaixo de 1", pts = erro(mvrv) ? [] : (mvrv.data || []).filter(x => x.CapMVRVCur != null);
-    if (!pts.length) falta(nome, mvrv);
-    else { const u = pts[pts.length - 1], v0 = +u.CapMVRVCur, pu = +u.PriceUSD, dt = new Date(u.time).toLocaleDateString("pt-BR", {timeZone: "UTC"});
-      const rp = pu > 0 && v0 > 0 ? pu / v0 : null, v = rp && preco ? preco / rp : v0;
-      add({nome, valor: rp && preco ? "~" + f2(v) + " agora" : f2(v), detalhe: rp && preco ? `estimado com o preço atual · preço realizado ≈ $${f2(rp, 0)} · último dado da CoinMetrics ${f2(v0)} em ${dt}` : "dado de " + dt, st: v <= 1 ? 2 : v <= 1.3 ? 1 : 0}); } }
-  { const nome = "Preço perto da média de 200 semanas";
-    if (!W || W.length < 200 || !preco) falta(nome, kw);
-    else { const m = sma(W.map(x => x.c), 200), d = (preco / m - 1) * 100;
-      let extra = ""; if (kb && !erro(kb)) { const b = velas(kb).map(x => x.c); if (b.length >= 200) extra = " · BTC: " + pc((b[b.length - 1] / sma(b, 200) - 1) * 100) + " da média dele"; }
-      add({nome, valor: pc(d) + " da média", detalhe: "média 200 sem. " + prF(m) + " · preço " + prF(preco) + extra, st: d <= 5 ? 2 : d <= 20 ? 1 : 0}); } }
-  { const nome = "IFR (RSI) sobrevendido";
-    if (!D || !W) falta(nome, erro(kd) ? kd : kw);
-    else { const rd = rsi(D.map(x => x.c)), rw = rsi(W.map(x => x.c));
-      add({nome, valor: "diário " + f2(rd, 1) + " · semanal " + f2(rw, 1), detalhe: "IFR 14", st: rd <= 30 || rw <= 35 ? 2 : rd <= 40 || rw <= 45 ? 1 : 0}); } }
-  { const nome = "MACD diário virando para cima";
-    if (!D) falta(nome, kd);
-    else { const c = D.map(x => x.c), r = ema(c, 12), l = ema(c, 26), m = c.map((_, i) => r[i] != null && l[i] != null ? r[i] - l[i] : null).filter(x => x != null);
-      const sg = ema(m, 9), h = m.map((x, i) => sg[i] == null ? null : x - sg[i]).filter(x => x != null).map((hh, i, arr) => ({h: hh, m: m[m.length - arr.length + i]})), u = h.slice(-4);
-      const subindo = n => u.slice(-n - 1).every((x, i, a) => i === 0 || x.h > a[i - 1].h);
-      const cruzou = u.some((x, i) => i > 0 && u[i - 1].h < 0 && x.h >= 0) && u[u.length - 1].m < 0, ab0 = u[u.length - 1].m < 0;
-      const st = ab0 && (cruzou || (u[u.length - 1].h < 0 && subindo(2))) ? 2 : ab0 && subindo(1) ? 1 : 0;
-      add({nome, valor: "hist. " + (u[u.length - 1].h >= 0 ? "+" : "") + f2(u[u.length - 1].h, 2), detalhe: "linha MACD " + (ab0 ? "abaixo" : "acima") + " de zero" + (cruzou ? " · cruzou o sinal" : subindo(2) ? " · histograma subindo há 2+ dias" : subindo(1) ? " · histograma subiu hoje" : " · histograma caindo"), st}); } }
-  { const nome = "Funding neutro ou negativo";
-    if (erro(fund) || !fund.length) falta(nome, fund);
-    else { const m = fund.reduce((a, x) => a + x, 0) / fund.length;
-      add({nome, valor: (m < 0 ? "−" : "") + Math.abs(m).toFixed(4).replace(".", ",") + "%", detalhe: "média dos últimos 3 dias (" + (deps.fundingFonte || "Binance") + "), por 8h", st: m <= 0 ? 2 : m <= 0.005 ? 1 : 0}); } }
-  { const nome = "Alavancagem limpa (open interest caiu)";
-    if (erro(oi) || !oi.length) falta(nome, oi);
-    else { const pico = Math.max(...oi), d = (oi[oi.length - 1] / pico - 1) * 100;
-      add({nome, valor: pc(d) + " do pico", detalhe: "open interest em moedas vs. o maior dos últimos 30 dias (" + (deps.oiFonte || "Binance") + ")", st: d <= -15 ? 2 : d <= -8 ? 1 : 0}); } }
-  { const nome = "Medo extremo";
-    if (erro(fng) || !fng.data) falta(nome, fng);
-    else { const v = +fng.data[0].value, med = fng.data.reduce((a, x) => a + +x.value, 0) / fng.data.length;
-      add({nome, valor: v + " / 100", detalhe: "média de 7 dias " + Math.round(med) + " · índice de cripto em geral", st: v <= 25 ? 2 : v <= 40 ? 1 : 0}); } }
-  { const nome = "ETFs voltando a comprar", e = !erro(flx) && flx[M.etf] ? flx[M.etf].dias.filter(x => x.total != null) : [];
-    if (e.length < 5) falta(nome, flx);
-    else { const u = e.slice(-5), soma = u.reduce((a, x) => a + x.total, 0), ult = u[u.length - 1].total;
-      add({nome, valor: usdM(soma * 1e6) + " em 5 dias", detalhe: "último pregão (" + u[u.length - 1].data.split("-").reverse().slice(0, 2).join("/") + "): " + usdM(ult * 1e6), st: soma > 0 && ult > 0 ? 2 : soma > 0 || ult > 0 ? 1 : 0}); } }
-  { const nome = "Stablecoins crescendo", sr = !erro(flx) && flx.stables ? flx.stables.serie : [];
-    if (sr.length < 8) falta(nome, flx);
-    else { const a = sr[sr.length - 8][1], b = sr[sr.length - 1][1], d = (b / a - 1) * 100;
-      add({nome, valor: pc(d, 2) + " em 7 dias", detalhe: "oferta total " + usdM(b).replace("+", ""), st: d > 0.5 ? 2 : d > 0 ? 1 : 0}); } }
-  { const nome = "Moedas saindo das corretoras";
-    const todas = !erro(flx) && flx.cex ? flx.cex.filter(c => (c.d7_mo ?? c.d7) != null) : [];
-    const foraAtual = todas.filter(c => c.instavel && c.instavel.d1).map(c => c.nome), cx = todas.filter(c => !(c.instavel && (c.instavel.d1 || c.instavel.d7)));
-    if (!cx.length) falta(nome, flx);
-    else { const s7 = cx.reduce((a, c) => a + (c.d7_mo ?? c.d7), 0), s1 = cx.reduce((a, c) => a + (c.d1_mo ?? c.d1 ?? 0), 0), st7 = cx.reduce((a, c) => a + (c.d7_st || 0), 0), temDiv = cx.some(c => c.d7_mo != null);
-      add({nome, valor: usdM(s7) + " em 7 dias", detalhe: cx.length + " maiores corretoras, " + (temDiv ? "só moedas · stablecoins à parte: " + usdM(st7) : "todas as moedas") + " · 24h: " + usdM(s1)
-        + (foraAtual.length ? " · ⚠️ " + foraAtual.join(", ") + (foraAtual.length > 1 ? " ficaram" : " ficou") + " fora da leitura atual (puxe outro relatório mais tarde)" : ""), st: s7 < 0 ? 2 : s1 < 0 ? 1 : 0}); } }
-  { const nome = "Mineradores saindo da capitulação (Hash Ribbons)", h = erro(hash) ? null : hashRibbons(hash.s);
-    if (!h) falta(nome, hash);
-    else add({nome, valor: h.valor, detalhe: "hashrate do BTC, média 30 dias " + f2(h.m30, 0) + " EH/s · 60 dias " + f2(h.m60, 0) + " EH/s (" + pc(h.dif) + ") · " + hash.fonte, st: h.st}); }
-  for (const x of out) { const m = META_FUNDO[x.nome]; if (m) { x.regra = m[0]; x.porque = typeof m[1] === "function" ? m[1](s) : m[1]; } }
-  return {out, preco};
+    er(deps.funding ? deps.funding() : null), er(deps.oi30 ? deps.oi30() : null),
+    deps.fngJ !== undefined ? er(deps.fngJ) : er(J("https://api.alternative.me/fng/?limit=7")), er(deps.flx || null),
+    deps.mvrvJ !== undefined ? er(deps.mvrvJ) : er(J("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=" + M.cm + "&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=100&start_time=" + new Date(Date.now() - 20 * DIA).toISOString().slice(0, 10))),
+    deps.hashS !== undefined ? er(deps.hashS) : er(hashSerie()), s !== "BTCUSDT" ? er(J(vis + "BTCUSDT&interval=1w&limit=200")) : Promise.resolve(null),
+    er(arq(deps.dem, "demanda.json")), er(arq(deps.acum, "acumulacao.json")), er(arq(deps.fdados, "fundo-dados.json")), er(arq(deps.calib, "fundo-calib.json")),
+    deps.spotFut || deps.dia ? Promise.resolve(deps.futDia || null) : er(deps.futDia || null)]);
+  const erro = x => x instanceof Error || x == null, msg = x => ({erro: x instanceof Error ? x.message : "sem dado"});
+  const vv = x => x[0] && x[0].t != null ? x.map(k => ({t: k.t, c: k.c})) : velas(x);
+  const D = erro(kd) ? null : vv(kd), W = erro(kw) ? null : vv(kw), preco = D ? D[D.length - 1].c : null, agora = Date.now();
+  const inp = {};
+  { const pts = erro(mvrv) ? [] : (mvrv.data || []).filter(x => x.CapMVRVCur != null && (!x.asset || x.asset === M.cm));
+    if (!pts.length) inp.mvrv = msg(mvrv);
+    else { const u = pts[pts.length - 1], v0 = +u.CapMVRVCur, pu = +u.PriceUSD, rp = pu > 0 && v0 > 0 ? pu / v0 : null;
+      inp.mvrv = {v: rp && preco ? preco / rp : v0, v0, rp: rp && preco ? rp : null, dt: new Date(u.time).toLocaleDateString("pt-BR", {timeZone: "UTC"}), velho: agora - Date.parse(u.time) > 6 * DIA}; } }
+  if (W && W.length >= 200 && preco) { const m = sma(W.map(x => x.c), 200); let btcD = null;
+    if (kb && !erro(kb)) { const b = velas(kb).map(x => x.c); if (b.length >= 200) btcD = (b[b.length - 1] / sma(b, 200) - 1) * 100; }
+    inp.m200 = {d: (preco / m - 1) * 100, m, preco, btcD}; } else inp.m200 = msg(kw);
+  inp.ifr = D && W ? {rd: rsi(D.map(x => x.c)), rw: rsi(W.map(x => x.c))} : msg(erro(kd) ? kd : kw);
+  if (D) { const c = D.map(x => x.c), r = ema(c, 12), l = ema(c, 26), m = c.map((_, i) => r[i] != null && l[i] != null ? r[i] - l[i] : null).filter(x => x != null);
+    const sg = ema(m, 9), h = m.map((x, i) => sg[i] == null ? null : x - sg[i]).filter(x => x != null).map((hh, i, arr) => ({h: hh, m: m[m.length - arr.length + i]})), u = h.slice(-4);
+    const subindo = n => u.slice(-n - 1).every((x, i, a) => i === 0 || x.h > a[i - 1].h);
+    inp.macd = {h: u[u.length - 1].h, ab0: u[u.length - 1].m < 0, cruzou: u.some((x, i) => i > 0 && u[i - 1].h < 0 && x.h >= 0) && u[u.length - 1].m < 0, sub1: subindo(1), sub2: subindo(2)}; }
+  else inp.macd = msg(kd);
+  inp.funding = !erro(fund) && fund.length ? {m: fund.reduce((a, x) => a + x, 0) / fund.length, fonte: deps.fundingFonte || "Binance"} : msg(fund);
+  if (deps.oiPico) inp.oi = deps.oiPico; else inp.oi = !erro(oi) && oi.length ? {d: (oi[oi.length - 1] / Math.max(...oi) - 1) * 100, dias: oi.length, fonte: deps.oiFonte || "Binance"} : msg(oi);
+  if (deps.contasLong != null) inp.contasLong = deps.contasLong;
+  inp.medo = !erro(fng) && fng.data ? {v: +fng.data[0].value, med7: fng.data.reduce((a, x) => a + +x.value, 0) / fng.data.length} : msg(fng);
+  { const e = !erro(flx) && flx[M.etf] ? flx[M.etf].dias.filter(x => x.total != null) : [];
+    if (e.length < 5) inp.etf = msg(flx);
+    else { const u = e.slice(-5), ul = u[u.length - 1];
+      inp.etf = {soma: u.reduce((a, x) => a + x.total, 0), pos: u.filter(x => x.total > 0).length, ult: ul.total, ult2: u.slice(-2).every(x => x.total > 0), dt: ul.data.split("-").reverse().slice(0, 2).join("/"), pend: ul.pend || [], status: flx.status ? flx.status[M.etf] : "ok"}; } }
+  { const sr = !erro(flx) && flx.stables ? flx.stables.serie : [];
+    inp.stable = sr.length >= 8 ? {d7: (sr[sr.length - 1][1] / sr[sr.length - 8][1] - 1) * 100, total: sr[sr.length - 1][1]} : msg(flx); }
+  { // corretora com leitura instável fica de fora da soma; se as de fora forem grandes (20%+ dos ativos), o item vira "?"
+    const todas = !erro(flx) && flx.cex ? flx.cex.filter(c => c["d7_" + c0(M)] != null) : [], k = c0(M), inst = c => c.instavel && (c.instavel.d1 || c.instavel.d7);
+    const cx = todas.filter(c => !inst(c)), foraC = todas.filter(inst), tot = todas.reduce((a, c) => a + (c.ativos || 0), 0), pf = tot ? foraC.reduce((a, c) => a + (c.ativos || 0), 0) / tot : 0;
+    inp.corr = cx.length ? {s7: cx.reduce((a, c) => a + c["d7_" + k], 0), s1: cx.reduce((a, c) => a + (c["d1_" + k] || 0), 0), n: cx.length, fora: pf >= 0.2 ? foraC.map(c => c.nome) : [], semF: foraC.map(c => c.nome), moeda: M.nome} : msg(flx); }
+  { const h = erro(hash) ? null : hashRibbons(hash.s); inp.hash = h ? Object.assign(h, {fonte: hash.fonte}) : msg(hash); }
+  { const sr = !erro(fdd) && fdd.sthSopr ? fdd.sthSopr : [];
+    if (sr.length < 7) inp.sopr = msg(fdd);
+    else { const u = sr.slice(-7), dt = u[u.length - 1][0]; inp.sopr = {v7: u.reduce((a, x) => a + x[1], 0) / 7, v: u[u.length - 1][1], dt: dt.split("-").reverse().join("/"), velho: agora - Date.parse(dt) > 10 * DIA}; } }
+  { const sr = !erro(dem) && dem.serie ? dem.serie : [];
+    if (sr.length < 10) inp.demanda = msg(dem);
+    else { const u = sr[sr.length - 1], a7 = sr[sr.length - 8]; inp.demanda = {d30: u[1], d30a7: a7[1], dt: u[0].split("-").reverse().join("/"), velho: agora - Date.parse(u[0]) > 5 * DIA}; } }
+  { const a = erro(acum) ? null : acumUltimo(acum); inp.acum = a ? (agora - a.t > 5 * DIA ? {erro: "dado atrasado"} : a) : msg(acum); }
+  if (deps.spotFut) inp.spot = deps.spotFut;
+  else { const sp7 = liqVelas(kd, 7), sp1 = liqVelas(kd, 1), f7 = liqVelas(futD, 7), f1 = liqVelas(futD, 1);
+    inp.spot = sp7 != null ? {sp7, sp1, f7, f1, fonte: "Binance"} : {erro: "sem velas à vista com compra a mercado"}; }
+  const r = avaliarFundo(inp, s, deps.ant || {}, erro(calib) ? null : calib);
+  return Object.assign(r, {preco, inp});
 }
 
 // ---------- informações das outras páginas (livro, ordens da Hyperliquid, carteiras, retornos) ----------
@@ -2434,7 +2514,8 @@ function secaoConferencia(sf, x){
     if (sf.mapa.acima5 != null && x.mapa.s5 + x.mapa.l5 > 0) { const ls = x.mapa.s5 > x.mapa.l5 ? "acima" : "abaixo", l2 = sf.mapa.acima5 > 50 ? "acima" : "abaixo";
       item(ls === l2 ? 2 : 1, `Liquidez até ±5%: LiqMap mais ${ls} (${Math.round(x.mapa.s5 / (x.mapa.s5 + x.mapa.l5) * 100)}% acima) · 2ª fonte mais ${l2} (${Math.round(sf.mapa.acima5)}% acima)`); } }
   if (sf.mapa) L.push(`  2ª fonte (modelo do LiqMap com dados da Gate): acima ${sf.mapa.acima.map(z => `${P(z.pico)} (${pc(z.dist)}, força ${z.forca}%)`).join("; ") || "—"} | abaixo ${sf.mapa.abaixo.map(z => `${P(z.pico)} (${pc(z.dist)}, força ${z.forca}%)`).join("; ") || "—"}`);
-  if (sf.fundo && x.fundoN != null) item(Math.abs(sf.fundo.n - x.fundoN) <= 1 ? 2 : 1, `Painel de fundo: relatório ${x.fundoN}/${x.fundoT || 11} · 2ª fonte ${sf.fundo.n}/${(sf.fundo.itens || []).length || 11}` + (sf.fundo.n !== x.fundoN ? " (diferença vem de funding/OI de outras corretoras ou de dado faltando)" : ""));
+  if (sf.fundo && sf.fundo.zona && x.fundoN) { const a = x.fundoN, b = sf.fundo, dif = Math.abs(a.z - b.zona.n) + Math.abs(a.g - b.gat.n);
+    item(dif <= 1 ? 2 : 1, `Painel de fundo: relatório zona ${a.z}/${a.zt} · gatilho ${a.g}/${a.gt} · 2ª fonte zona ${b.zona.n}/${b.zona.t} · gatilho ${b.gat.n}/${b.gat.t}` + (dif ? " (diferença vem de funding/OI/fluxo de outras corretoras ou de dado faltando)" : "")); }
   const a = placar.filter(n => n === 2).length, b = placar.filter(n => n === 1).length, c = placar.filter(n => n === 0).length;
   L.push(`- RESULTADO: ${a} ✅ conferem · ${b} ⚠️ diferem um pouco · ${c} ❌ divergem` + (b + c ? " → trate os itens ⚠️/❌ com mais cautela na análise." : " → dados consistentes entre as fontes."));
   if (sf.fontes && sf.fontes.length) L.push(`  Fontes da conferência: ${sf.fontes.join("; ")}; Gate; Hyperliquid; Kraken.`);
@@ -2673,9 +2754,15 @@ function montar(D){
 
   // 8. painel de fundo
   const fd = D.fundo;
-  if (fd && fd.out) { const n = fd.out.filter(x => x.st === 2).length, m = fd.out.filter(x => x.st === 1).length;
-    L.push(`8) PAINEL DE FUNDO: ${n}/${fd.out.length} ✅` + (m ? ` (+${m} ⚠️ chegando perto)` : "") + ` — ${n >= 7 ? "sinais fortes de fundo" : n >= 4 ? "zona de atenção" : "longe de um fundo"}`);
-    for (const x of fd.out) L.push(`- ${x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "?"} ${x.nome}: ${x.valor} (${x.detalhe})`);
+  if (fd && fd.out && fd.zona) {
+    const ic = x => x.st === 2 ? "✅" : x.st === 1 ? "⚠️" : x.st === 0 ? "✖" : "?";
+    L.push(`8) PAINEL DE FUNDO: ${placarFundo(fd)} → ${fd.leitura.txt}`);
+    L.push(`  Zona = "está barato?" (valor) · Gatilho = "a virada começou?" (fluxo). Pontos com peso: zona ${f2(fd.zona.pts, 1)} de ${f2(fd.zona.max, 0)} · gatilho ${f2(fd.gat.pts, 1)} de ${f2(fd.gat.max, 0)}; "?" = fonte com problema, fica fora da conta.`);
+    if (fd.leitura.falta.length && fd.leitura.cat !== "longe") L.push(`  Para confirmar a virada, falta: ${fd.leitura.falta.join("; ")}.`);
+    if (fd.leitura.hist) { const h = fd.leitura.hist; L.push(`  Histórico (teste desde ${h.desde}): em ${h.n} dias com essa leitura, o ${base === "ETH" ? "ETH" : "BTC"} estava mais alto 90 dias depois em ${Math.round(h.alta90)}% das vezes (mediana ${pc(h.ret90)}; pior ${pc(h.pior90)}).`); }
+    for (const [g, tit] of [["zona", "Zona (está barato?)"], ["gatilho", "Gatilho (a virada começou?)"], ["contexto", "Contexto (fora da nota)"]]) {
+      const it = fd.out.filter(x => x.grupo === g); if (!it.length) continue;
+      L.push(tit + ":"); for (const x of it) L.push(`- ${ic(x)} ${x.nome}${x.peso > 1 ? " (peso " + x.peso + ")" : ""}: ${x.valor} (${x.detalhe})`); }
     L.push(""); }
 
   // 9. agenda
@@ -2696,7 +2783,7 @@ function montar(D){
   L.push("");
 
   // 10. conferência
-  const fundoN = fd && fd.out ? fd.out.filter(x => x.st === 2).length : null;
+  const fundoN = fd && fd.zona ? {z: fd.zona.n, g: fd.gat.n, zt: fd.zona.t, gt: fd.gat.t} : null;
   L.push(...secaoConferencia(D.sf, {base, preco, fund: D.funding ? D.funding.med3 : null, oi24: D.oi24, oi24usd: D.oi24usd, lq: D.liqLocal, mapa: D.usarMapa === false ? null : mapa, fundoN, fundoT: fd && fd.out ? fd.out.length : 11}));
   L.push("");
 
@@ -2740,6 +2827,6 @@ function montar(D){
   return {texto: L.join("\n"), snap};
 }
 
-return {montar, fundo, extras, kl, hashRibbons, leituraBaleias, P, pc, us, f2, MOEDAS_FUNDO};
+return {montar, fundo, avaliarFundo, pontuarFundo, catFundo, placarFundo, ITENS_FUNDO, acumUltimo, extras, kl, hashRibbons, leituraBaleias, P, pc, us, f2, MOEDAS_FUNDO};
 })();
 // <<< RELCORE

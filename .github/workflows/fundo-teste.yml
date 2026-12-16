@@ -1,0 +1,29 @@
+name: Teste do painel de fundo com o histórico
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 6 * * 1"   # toda segunda (os pesos mudam devagar)
+permissions:
+  contents: write
+concurrency:
+  group: fundo-teste
+  cancel-in-progress: false
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Testar e calibrar
+        run: node fundo_teste.js
+      - name: Salvar no repositório
+        run: |
+          git config user.name "liqmap-bot"
+          git config user.email "liqmap-bot@users.noreply.github.com"
+          git add fundo-calib.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Atualiza fundo-calib.json"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done

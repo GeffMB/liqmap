@@ -18,7 +18,7 @@ const ok = p => p.catch(() => null);
 const kl = k => k.map(x => ({t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], q: +x[7], b: +x[10]}));
 function carregar(src, global){ return new Promise((res, rej) => { if (window[global]) return res(window[global]);
   const sc = document.createElement("script"); sc.src = src; sc.onload = () => res(window[global]); sc.onerror = () => rej(new Error("não carregou " + src)); document.head.append(sc); }); }
-const coreP = () => carregar("relatorio-core.js?v=6", "RelCore");
+const coreP = () => carregar("relatorio-core.js?v=7", "RelCore");
 
 // ---------- segunda fonte: os mesmos números por outras corretoras (via vigia do Cloudflare + Coinalyze) ----------
 const URL_VIGIA = "https://liqmap-vigia.gefersonmarques.workers.dev";
@@ -62,7 +62,7 @@ async function gerar(){
   const flxP = ok(J("fluxos.json?t=" + Math.floor(Date.now() / 6e5)));
   const balP = ok(carregar("baleias.js?v=4", "Baleias").then(B => B.corretoras(s)));
   const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregar("baleias.js?v=4", "Baleias").then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 25000))]))) : Promise.resolve(null);
-  const fundoP = (s === "BTCUSDT" || s === "ETHUSDT") ? ok(carregar("fundo-calc.js?v=4", "FundoCalc").then(async F => F.calcular(s, await flxP))) : Promise.resolve(null);
+  const fundoP = (s === "BTCUSDT" || s === "ETHUSDT") ? ok(carregar("fundo-calc.js?v=5", "FundoCalc").then(async F => F.calcular(s, await flxP))) : Promise.resolve(null);
   let cart = []; try { cart = JSON.parse(localStorage.getItem("liqmap-carteiras") || "[]"); } catch (e) {}
   const [m1, oi5, oiD, h1, h4, d1, w1, sh1, sd1, sh4, prem, fund, oiAg, oiH, lsC, lsT, spotP, urpd, dem, pBtcJ] = await Promise.all([
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1m&limit=1500`)), ok(J(`${fapi}/futures/data/openInterestHist?symbol=${s}&period=5m&limit=300`)),
