@@ -513,7 +513,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 40, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 41, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -531,7 +531,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 40, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 41, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -2683,7 +2683,7 @@ function montar(D){
   L.push("");
 
   // 6b. futuros por período e alavancagem
-  const statusDe = {}; let pctlAlav = null;
+  const statusDe = {}; let pctlAlav = null, pctlAlavUsd = null;
   if (D.M && D.M.length > 12 && D.oiQ) {
     const M = D.M, mMin = D.mMin || 1, serie = D.oiSerie || [], oiQ = D.oiQ, pF = M[M.length - 1].c;
     const oiEm = t => { let r = null; for (const x of serie) { if (x.t <= t) r = x; else break; } return r; };
@@ -2695,9 +2695,15 @@ function montar(D){
       L.push(`- ${nome}: preço ${pc(dp, 2)} · open interest ${pc(doi, 2)} (${us(ref ? (oiQ - ref.q) * pF : null, true)}) · agressão ${f2(vol ? comp / vol * 100 : 50, 1)}% compradora · volume ${us(vol)} → ${st}`);
     }
     if (D.oiD && D.oiD.length >= 5) { const d = D.oiD.map(x => x.q); pctlAlav = d.filter(x => x <= oiQ).length / d.length * 100;
-      L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${pctlAlav >= 85 ? "LOTADA (risco de cascata de liquidações)" : pctlAlav >= 50 ? "elevada" : "normal"}`);
+      const faixaAlav = p => p >= 85 ? "LOTADA (risco de cascata de liquidações)" : p >= 50 ? "elevada" : "normal";
+      L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${faixaAlav(pctlAlav)}`);
       const dv = D.oiD.filter(x => x.v > 0);
       if (dv.length >= 10 && D.mk) { const at = oiQ * D.mk, pico = dv.reduce((a, x) => x.v > a.v ? x : a), mn = dv.reduce((a, x) => x.v < a.v ? x : a);
+        pctlAlavUsd = dv.filter(x => x.v <= at).length / dv.length * 100;
+        // as duas leituras lado a lado: em moedas (quantos contratos estão abertos — é o que vira liquidação) e em dólar
+        // (o que a maioria dos gráficos e posts mostra; cai junto com o preço mesmo sem ninguém fechar posição)
+        L.push(`  Mesma conta em dólar: open interest acima de ${Math.round(pctlAlavUsd)}% das leituras dos últimos 30 dias → ${faixaAlav(pctlAlavUsd).split(" (")[0]} (em moedas: ${Math.round(pctlAlav)}% → ${faixaAlav(pctlAlav).split(" (")[0]})`
+          + (Math.abs(pctlAlav - pctlAlavUsd) >= 30 ? (pctlAlav > pctlAlavUsd ? " → a queda do preço baixou o valor em dólar, mas o número de contratos continua alto: o risco de cascata segue o de moedas" : " → o valor em dólar subiu com o preço, mas o número de contratos não: alavancagem real menor do que parece em dólar") : " → as duas leituras concordam"));
         L.push(`  Open interest em dólar: ${us(at)} · ${pc((at / pico.v - 1) * 100, 1)} do pico de 30 dias (${us(pico.v)} em ${diaMes(pico.t, "UTC")}) · ${pc((at / mn.v - 1) * 100, 1)} da mínima de 30 dias (${us(mn.v)} em ${diaMes(mn.t, "UTC")})`
           + (at / mn.v - 1 <= 0.05 ? " → limpeza perto da do fundo do período" : " → ainda acima da limpeza do fundo do período")); } }
     if (D.top || D.ls) L.push(`- Top traders comprados (por tamanho de posição): ${D.top ? Math.round(D.top.pct) + "%" : "indisponível no bot"}` + (D.ls ? ` · contas compradas: ${Math.round(D.ls.pct)}%` : ""));
@@ -2706,7 +2712,7 @@ function montar(D){
   }
 
   // 6c. o que mudou desde o último relatório (do site ou do bot)
-  const snap = {t: agora, s, preco, funding: D.funding ? D.funding.atual : null, alav: pctlAlav, top: D.top ? D.top.pct : null, contas: D.ls ? D.ls.pct : null,
+  const snap = {t: agora, s, preco, funding: D.funding ? D.funding.atual : null, alav: pctlAlav, alavUsd: pctlAlavUsd, top: D.top ? D.top.pct : null, contas: D.ls ? D.ls.pct : null,
     oiUsd: D.oiQ && D.mk ? D.oiQ * D.mk : null, ag1h: statusDe["1h"] || null, origem: D.origem};
   const ant = D.ant;
   if (ant && agora - ant.t > 3 * 6e4 && agora - ant.t < 7 * DIA) {
@@ -2714,6 +2720,7 @@ function montar(D){
     const lin = (nome, a, b, fmt, dif) => { if (a == null || b == null) return; L.push(`- ${nome}: ${fmt(a)} → ${fmt(b)}${dif ? " (" + dif(a, b) + ")" : ""}`); };
     lin("Preço", ant.preco, snap.preco, P, (a, b) => pc((b / a - 1) * 100, 2));
     lin("Alavancagem (percentil 30 dias)", ant.alav, snap.alav, x => Math.round(x) + "%", (a, b) => (b - a >= 0 ? "+" : "−") + Math.abs(Math.round(b - a)) + " p.p.");
+    lin("Alavancagem em dólar (percentil 30 dias)", ant.alavUsd, snap.alavUsd, x => Math.round(x) + "%", (a, b) => (b - a >= 0 ? "+" : "−") + Math.abs(Math.round(b - a)) + " p.p.");
     lin("Funding", ant.funding, snap.funding, x => (x < 0 ? "−" : "+") + Math.abs(x).toFixed(4).replace(".", ",") + "%", (a, b) => b < 0 && a >= 0 ? "virou negativo: vendidos pagando" : b >= 0 && a < 0 ? "virou positivo: comprados pagando" : Math.abs(b - a) < 0.0005 ? "estável" : b > a ? "subiu" : "caiu");
     lin("Top traders comprados", ant.top, snap.top, x => Math.round(x) + "%", (a, b) => b > a + 1 ? "grandes aumentando longs" : b < a - 1 ? "grandes reduzindo longs" : "estável");
     lin("Contas compradas", ant.contas, snap.contas, x => Math.round(x) + "%");
