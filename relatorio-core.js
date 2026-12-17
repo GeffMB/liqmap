@@ -380,6 +380,7 @@ function secaoConferencia(sf, x){
   const a = placar.filter(n => n === 2).length, b = placar.filter(n => n === 1).length, c = placar.filter(n => n === 0).length;
   L.push(`- RESULTADO: ${a} ✅ conferem · ${b} ⚠️ diferem um pouco · ${c} ❌ divergem` + (b + c ? " → trate os itens ⚠️/❌ com mais cautela na análise." : " → dados consistentes entre as fontes."));
   if (sf.fontes && sf.fontes.length) L.push(`  Fontes da conferência: ${sf.fontes.join("; ")}; Gate; Hyperliquid; Kraken.`);
+  if (sf.erroCZ) L.push(`  ⚠️ A Coinalyze não respondeu desta vez (${sf.erroCZ}): funding, open interest e liquidações de Bybit/OKX/Bitget ficaram de fora (e a linha "Open interest por corretora" da 6b some). Puxe o relatório de novo em 1 a 2 minutos.`);
   return L;
 }
 

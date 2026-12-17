@@ -538,7 +538,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 44, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 45, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -556,7 +556,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 44, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 45, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -1027,7 +1027,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
         q("/open-interest-history", {interval: "1hour", from: agoraS - 31 * 86400, convert_to_usd: "false"}),
         pega(cz("/funding-rate", {symbols: bn.symbol})), pega(cz("/funding-rate-history", {symbols: mk.filter(x => x.q === "USDT").map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 3 * 86400, to: agoraS})).then(r => r && r.filter(x => x.symbol === bn.symbol)),
         q("/long-short-ratio-history", {interval: "1hour", from: agoraS - 26 * 3600}),
-        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"}))]);
+        pegaE(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"}))]);
       const vc = h => h && h.length ? h.map(x => ({t: x.t * 1000, o: +x.o, h: +x.h, l: +x.l, c: +x.c, q: +x.v * +x.c, b: +x.bv * +x.c})) : null;
       dz = {mk, H1: vc(h0(o1)), H4: vc(h0(o4)), D1: vc(h0(od)), M: vc(h0(o5)), oi5: h0(oi5), oiH: h0(oiH), fAt: fAt && fAt[0] ? +fAt[0].value : null, fH: h0(fH), ls: h0(ls), oiA, M5: h0(o5)};
     }
@@ -2013,12 +2013,21 @@ const MEMO_CZ = {t: 0, m: null};
 async function cz(caminho, params = {}){
   // "from"/"to" arredondados ao minuto: o relatório e a conferência pedem a mesma série e ela é buscada uma vez só
   params = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, (k === "from" || k === "to") && typeof v === "number" ? Math.floor(v / 60) * 60 : v]));
-  const q = new URLSearchParams(params).toString();
-  const r = await fetch("https://api.coinalyze.net/v1" + caminho + (q ? "?" + q : ""), {headers: {api_key: CZ}});
-  if (r.status === 429) throw new Error("Coinalyze: limite por minuto (tente em " + (r.headers.get("Retry-After") || "alguns") + " s)");
-  if (!r.ok) throw new Error("Coinalyze HTTP " + r.status);
-  return r.json();
+  const q = new URLSearchParams(params).toString(), chave = caminho + "?" + q;
+  // resposta guardada 90 s: bot, site do PC e site do celular pedindo juntos não estouram o limite de 40/min
+  const g = CZ_CACHE.get(chave); if (g && Date.now() - g.t < 90e3) return g.v;
+  for (let tent = 0; ; tent++) {
+    const r = await fetch("https://api.coinalyze.net/v1" + caminho + (q ? "?" + q : ""), {headers: {api_key: CZ}});
+    if (r.status === 429 && tent === 0) {   // limite por minuto: espera o que a Coinalyze pedir (até 12 s) e tenta 1 vez
+      const ra = Math.min(12, Math.max(2, +r.headers.get("Retry-After") || 6)); await new Promise(ok => setTimeout(ok, ra * 1000)); continue; }
+    if (r.status === 429) throw new Error("Coinalyze: limite por minuto");
+    if (!r.ok) throw new Error("Coinalyze HTTP " + r.status);
+    const v = await r.json();
+    if (CZ_CACHE.size > 60) CZ_CACHE.clear(); CZ_CACHE.set(chave, {t: Date.now(), v});
+    return v;
+  }
 }
+const CZ_CACHE = new Map();
 // funding da Coinalyze já vem em % por período (conferido: 0,006056 = 0,006% por 8h na Binance)
 const fundPct = v => v;
 // descobre os contratos perpétuos de BTC/ETH/SOL/XRP nas corretoras grandes (1 vez a cada 12 h)
@@ -2163,11 +2172,13 @@ async function conferir(m, b){
       const mk = (await mercadosCZ())[m] || [], usdt = mk.filter(x => x.q === "USDT"), nome = x => x.ex.replace(/ ?(futures|perpetual)/i, "");
       out.fontes.push("Coinalyze: " + mk.map(x => nome(x) + " " + x.q).join(", "));
       const bnS = (mk.find(x => /binance/i.test(x.ex) && x.q === "USDT") || mk[0] || {}).symbol;
+      const errs = [], pegaE = p => p.catch(e => { errs.push(e.message); return null; });
       const [fh, oh, lq, px5] = await Promise.all([
-        pega(cz("/funding-rate-history", {symbols: usdt.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 3 * 86400, to: agoraS})),
-        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"})),
-        pega(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"})),
-        bnS ? pega(cz("/ohlcv-history", {symbols: bnS, interval: "5min", from: agoraS - 86400 - 900, to: agoraS})) : null]);
+        pegaE(cz("/funding-rate-history", {symbols: usdt.map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 3 * 86400, to: agoraS})),
+        pegaE(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"})),
+        pegaE(cz("/liquidation-history", {symbols: mk.map(x => x.symbol).join(","), interval: "15min", from: agoraS - 86400, to: agoraS, convert_to_usd: "true"})),
+        bnS ? pegaE(cz("/ohlcv-history", {symbols: bnS, interval: "5min", from: agoraS - 86400 - 900, to: agoraS})) : null]);
+      if (errs.length) out.erroCZ = [...new Set(errs)].join("; ") + (fh || oh || lq ? " (parte dos dados veio)" : "");
       try { out.oiPer = linhasOIcorretoras(oh, mk, px5 && px5[0] && px5[0].history, b && b.bot && b.bot.oiR && b.bot.oiR[m], m); } catch (e) {}
       for (const x of fh || []) { const s = usdt.find(y => y.symbol === x.symbol), h = x.history || []; if (s && h.length) out.funding[nome(s)] = fundPct(h.reduce((a, y) => a + +y.c, 0) / h.length); }
       if (oh) { const por = {}, tot = {};
@@ -2597,6 +2608,7 @@ function secaoConferencia(sf, x){
   const a = placar.filter(n => n === 2).length, b = placar.filter(n => n === 1).length, c = placar.filter(n => n === 0).length;
   L.push(`- RESULTADO: ${a} ✅ conferem · ${b} ⚠️ diferem um pouco · ${c} ❌ divergem` + (b + c ? " → trate os itens ⚠️/❌ com mais cautela na análise." : " → dados consistentes entre as fontes."));
   if (sf.fontes && sf.fontes.length) L.push(`  Fontes da conferência: ${sf.fontes.join("; ")}; Gate; Hyperliquid; Kraken.`);
+  if (sf.erroCZ) L.push(`  ⚠️ A Coinalyze não respondeu desta vez (${sf.erroCZ}): funding, open interest e liquidações de Bybit/OKX/Bitget ficaram de fora (e a linha "Open interest por corretora" da 6b some). Puxe o relatório de novo em 1 a 2 minutos.`);
   return L;
 }
 
