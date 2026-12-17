@@ -520,7 +520,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 42, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 43, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -538,7 +538,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 42, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 43, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -626,6 +626,7 @@ const AJUDA = `🤖 LiqMap — comandos (troque ETH por BTC, SOL, XRP ou QNT)
 /graficoETH 4h — gráfico em imagem (1h, 4h, diário, semanal) com suas linhas
 /fundoETH — Painel de fundo (BTC ou ETH)
 /relatorioETH — relatório completo em texto
+/siteETH — relatório do site, gerado no celular (igual ao do PC)
 /analiseETH — análise por IA com cenários
 /carteiras — posições das baleias que você rastreia
 💥 /liq — liquidações 1h/4h/24h (longs × shorts, maiores ordens) · /mapaETH — zonas de liquidação
@@ -678,7 +679,12 @@ const ULT_REL = {};
 const ORIGEM_WORKER = "https://liqmap-vigia.gefersonmarques.workers.dev";
 function guardarRel(chat, m, txt){ const id = [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, "0")).join("");
   ULT_REL[String(chat)] = {m, t: Date.now(), txt, id}; GUARDA_NOVO = true; return id; }
-const botoesCopiar = (m, id) => ({reply_markup: {inline_keyboard: [[{text: "🔗 Copiar tudo de uma vez", url: ORIGEM_WORKER + "/rel/" + id}],
+// "📱 Relatório completo do site": abre o site no celular já montando o relatório daquela moeda (o celular acessa a
+// Binance, o servidor do bot não) — sai igual ao do PC, com top traders, basis e spot × futuros.
+const SITE_SIMB = ["BTC", "ETH", "SOL", "XRP", "QNT"];
+const botoesCopiar = (m, id) => ({reply_markup: {inline_keyboard: [
+  ...(SITE_SIMB.includes(m) ? [[{text: "📱 Relatório completo do site (gera no celular)", url: "https://geffmb.github.io/liqmap/?rel=" + m + "USDT"}]] : []),
+  [{text: "🔗 Copiar tudo de uma vez", url: ORIGEM_WORKER + "/rel/" + id}],
   [{text: "📄 Arquivo .txt", callback_data: "copiar:" + m + ":arq"}, {text: "📋 Em blocos", callback_data: "copiar:" + m + ":txt"}]]}});
 function paginaRel(r){
   const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1240,6 +1246,8 @@ async function comando(env, b, cmd, m, args){
     return enviar(await criarAlerta(env, m, args));
   }
   if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return enviar("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m, {}, b.bot); return enviar(textoFundo(m, f)); }
+  if (cmd === "site" || cmd === "relatoriosite") { const mm = m && SITE_SIMB.includes(m) ? m : "ETH";
+    return enviar(`📱 Relatório completo do site para ${mm}: toque no botão. O site abre no navegador do celular e monta o relatório igual ao do PC (leva uns 10–20 s). Depois é só tocar em Copiar ou Compartilhar.`, {reply_markup: {inline_keyboard: [[{text: "📱 Gerar relatório de " + mm, url: "https://geffmb.github.io/liqmap/?rel=" + mm + "USDT"}]]}}); }
   if (cmd === "relatorio") { const t = await textoRelatorio(m, b.dados, b.bot, {env, b}); return enviar(t, botoesCopiar(m, guardarRel(TG.chat, m, t))); }
 }
 

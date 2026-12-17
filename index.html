@@ -2932,7 +2932,7 @@ $("bPainel").addEventListener("click", () => { cfg.lado = !cfg.lado; salvarPrefs
 $("bRel").addEventListener("click", () => {
   if (eExtra()) return avisar("O relatório é só para as criptomoedas. Volte para BTC, ETH, SOL, XRP ou QNT.");
   if (window.abrirRelatorio) return window.abrirRelatorio();
-  const sc = document.createElement("script"); sc.src = "relatorio.js?v=35"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
+  const sc = document.createElement("script"); sc.src = "relatorio.js?v=36"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
 });
 $("bCheia").addEventListener("click", () => {
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
@@ -2945,6 +2945,10 @@ const FUSO = (() => { const m = -new Date().getTimezoneOffset(), h = m / 60; ret
 setInterval(() => { $("relogio").textContent = new Date().toLocaleTimeString("pt-BR") + " " + FUSO; }, 1000);
 montarBarra();
 
+// ?rel=ETHUSDT (botão "📱 Relatório completo do site" do bot): abre direto na moeda e já monta o relatório, para gerar
+// pelo celular o mesmo relatório do PC (o celular acessa a Binance; o servidor do bot não).
+const REL_AUTO = (() => { const r = new URLSearchParams(location.search).get("rel"); return r && SIMBOLOS.includes(r.toUpperCase()) ? r.toUpperCase() : null; })();
+if (REL_AUTO && cfg.simbolo !== REL_AUTO) { cfg.simbolo = REL_AUTO; $("bSimb").textContent = cfg.simbolo + " ▾"; }
 carregarLib().then(ok => {
   if (!ok) { $("carregando").textContent = "Não foi possível carregar a biblioteca do gráfico (verifique a internet)."; return; }
   criarGrafico();
@@ -2952,6 +2956,7 @@ carregarLib().then(ok => {
   carregarTickers();
   conectarWS(); lerBaleias(); vigiarDXY();
   recalcular(false);
+  if (REL_AUTO) setTimeout(() => $("bRel").click(), 300);   // o relatório espera o mapa ficar pronto sozinho
 });
 </script>
 </body>

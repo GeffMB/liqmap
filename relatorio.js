@@ -133,10 +133,11 @@ function janela(){
   m = document.createElement("div"); m.id = "relModal";
   m.style.cssText = "position:fixed;inset:0;background:rgba(19,23,34,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px";
   m.innerHTML = `<div style="background:#fff;border-radius:10px;width:min(860px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.3)">
-    <div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #e0e3eb"><b style="font-size:15px">📋 Relatório para a IA</b>
+    <div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #e0e3eb;flex-wrap:wrap"><b style="font-size:15px">📋 Relatório para a IA</b>
       <select id="relMoeda" title="Moeda do relatório" style="padding:5px 8px;border:1px solid #e0e3eb;border-radius:6px;font:inherit;background:#f0f3fa;cursor:pointer"></select>
       <span id="relSt" style="color:#787b86;font-size:12px"></span><span style="flex:1"></span>
       <button id="relCopiar" style="background:#2962ff;color:#fff;border:0;border-radius:6px;padding:7px 14px;font:inherit;font-weight:600;cursor:pointer">Copiar</button>
+      <button id="relCompart" hidden style="background:#fff;color:#2962ff;border:1px solid #2962ff;border-radius:6px;padding:6px 12px;font:inherit;font-weight:600;cursor:pointer">Compartilhar</button>
       <button id="relBaixar" style="background:#f0f3fa;border:1px solid #e0e3eb;border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer">Baixar .txt</button>
       <button id="relFechar" style="background:none;border:0;font-size:20px;cursor:pointer;color:#787b86">✕</button></div>
     <textarea id="relTxt" readonly style="flex:1;min-height:55vh;border:0;padding:14px 16px;font:12.5px/1.55 ui-monospace,Consolas,monospace;resize:none;outline:none;color:#131722"></textarea>
@@ -149,6 +150,8 @@ function janela(){
   m.addEventListener("click", e => { if (e.target === m) m.style.display = "none"; });
   m.querySelector("#relFechar").onclick = () => m.style.display = "none";
   m.querySelector("#relCopiar").onclick = async () => { const t = m.querySelector("#relTxt"); try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand("copy"); } m.querySelector("#relSt").textContent = "copiado ✓"; };
+  if (navigator.share) { const b = m.querySelector("#relCompart"); b.hidden = false;   // celular: manda direto para o Claude, WhatsApp etc.
+    b.onclick = () => navigator.share({title: "Relatório LiqMap " + cfg.simbolo, text: m.querySelector("#relTxt").value}).catch(() => {}); }
   m.querySelector("#relBaixar").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([m.querySelector("#relTxt").value], {type: "text/plain;charset=utf-8"}));
     a.download = "liqmap-" + cfg.simbolo + "-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".txt"; a.click(); };
   return m;
