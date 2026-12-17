@@ -109,6 +109,16 @@ def chave(simb, d):
 
 
 def candles(simb, desde_ms):
+    if simb == "DXY":   # índice do dólar (não é cripto): velas de 1 min do Yahoo Finance
+        x = req("https://query1.finance.yahoo.com/v8/finance/chart/DX-Y.NYB?interval=1m&range=5d",
+                cab={"User-Agent": "Mozilla/5.0"})["chart"]["result"][0]
+        q, out = x["indicators"]["quote"][0], []
+        for i, t in enumerate(x.get("timestamp") or []):
+            if t * 1000 >= desde_ms - 60000 and q["high"][i] is not None and q["low"][i] is not None:
+                o = q["open"][i] if q["open"][i] is not None else q["close"][i]
+                c = q["close"][i] if q["close"][i] is not None else o
+                out.append({"t": t, "h": float(q["high"][i]), "l": float(q["low"][i]), "o": float(o), "c": float(c)})
+        return out
     q = urllib.parse.urlencode({"symbol": simb, "interval": "1m", "startTime": int(desde_ms), "limit": 1000})
     return [{"t": k[0] / 1000, "h": float(k[2]), "l": float(k[3]), "o": float(k[1]), "c": float(k[4])}
             for k in req("https://data-api.binance.vision/api/v3/klines?" + q)]
