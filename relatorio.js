@@ -22,12 +22,19 @@ const coreP = () => carregar("relatorio-core.js?v=8", "RelCore");
 
 // ---------- segunda fonte: os mesmos números por outras corretoras (via vigia do Cloudflare + Coinalyze) ----------
 const URL_VIGIA = "https://liqmap-vigia.gefersonmarques.workers.dev";
+// aberto pelo botão do bot no celular (?rel=ETHUSDT&k=…): a chave vem no link. Com ela o site busca no Worker a
+// segunda fonte e os dados pessoais que no PC vêm da sincronização (linhas do gráfico, carteiras e relatório anterior).
+const REL_K = (() => { const k = new URLSearchParams(location.search).get("k"); return k && /^[0-9a-f]{40}$/.test(k) ? k : null; })();
+const relDadosP = {};
+function relDados(s){ if (!REL_K) return Promise.resolve(null);
+  return relDadosP[s] = relDadosP[s] || fetch(`${URL_VIGIA}/reldados?s=${s}&k=${REL_K}`).then(r => r.ok ? r.json() : null).catch(() => null); }
 async function segundaFonte(base){
   const tg = cfg.telegram;
-  if (!tg || !tg.token) return {erro: "conecte o Telegram em Ajustes para ativar a segunda fonte"};
+  if ((!tg || !tg.token) && !REL_K) return {erro: "conecte o Telegram em Ajustes para ativar a segunda fonte"};
   if (!["BTC", "ETH", "SOL", "XRP"].includes(base)) return {erro: "sem segunda fonte para " + base};
-  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("liqmap-conferir:" + tg.token));
-  const k = [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 40);
+  let k = REL_K;
+  if (tg && tg.token) { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("liqmap-conferir:" + tg.token));
+    k = [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 40); }
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 25000);
   try { const r = await fetch(`${URL_VIGIA}/conferir?m=${base}&k=${k}`, {signal: ctl.signal}); const j = await r.json(); if (!r.ok) return {erro: j.erro || "HTTP " + r.status}; return j; }
   catch (e) { return {erro: e.name === "AbortError" ? "a segunda fonte demorou demais" : "segunda fonte fora do ar (" + e.message + ")"}; }
@@ -64,6 +71,7 @@ async function gerar(){
   const hlP = ["BTC", "ETH", "SOL", "XRP"].includes(base) ? ok(carregar("baleias.js?v=4", "Baleias").then(B => Promise.race([B.hyperliquid(base), new Promise((_, n) => setTimeout(() => n(new Error("tempo")), 25000))]))) : Promise.resolve(null);
   const fundoP = (s === "BTCUSDT" || s === "ETHUSDT") ? ok(carregar("fundo-calc.js?v=5", "FundoCalc").then(async F => F.calcular(s, await flxP))) : Promise.resolve(null);
   let cart = []; try { cart = JSON.parse(localStorage.getItem("liqmap-carteiras") || "[]"); } catch (e) {}
+  if (!cart.length && REL_K) { const rd = await relDados(cfg.simbolo); if (rd && Array.isArray(rd.carteiras)) cart = rd.carteiras; }
   const [m1, oi5, oiD, h1, h4, d1, w1, sh1, sd1, sh4, prem, fund, oiAg, oiH, lsC, lsT, spotP, urpd, dem, pBtcJ] = await Promise.all([
     ok(J(`${fapi}/fapi/v1/klines?symbol=${s}&interval=1m&limit=1500`)), ok(J(`${fapi}/futures/data/openInterestHist?symbol=${s}&period=5m&limit=300`)),
     ok(J(`${fapi}/futures/data/openInterestHist?symbol=${s}&period=1d&limit=30`)),
@@ -102,8 +110,10 @@ async function gerar(){
   // foto anterior: a mais recente entre este aparelho e a nuvem (ignora outra moeda ou preço absurdo)
   let loc = null; try { loc = JSON.parse(localStorage.getItem("liqmap-rel-ult-" + s) || "null"); } catch (e) {}
   const valida = x => x && x.t && (!x.s || x.s === s) && (!x.preco || !preco || Math.abs(Math.log(preco / x.preco)) < Math.log(1.5));
-  const ant = [loc, nuvem && nuvem[s]].filter(valida).sort((a, b) => b.t - a.t)[0] || null;
-  const hs = (desenhos || []).filter(d => (d.tipo === "horizontal" || d.tipo === "raioH") && d.pts && d.pts[0]);
+  const rd = REL_K ? await relDados(s) : null;   // celular aberto pelo bot: linhas e relatório anterior vêm do Worker
+  const ant = [loc, nuvem && nuvem[s], rd && rd.ult].filter(valida).sort((a, b) => b.t - a.t)[0] || null;
+  const desRel = (desenhos && desenhos.length) || !rd || !Array.isArray(rd.desenhos) ? desenhos : rd.desenhos.filter(d => !d.del);
+  const hs = (desRel || []).filter(d => (d.tipo === "horizontal" || d.tipo === "raioH") && d.pts && d.pts[0]);
   const D = {origem: "site", base, simb: s, agora, preco, spot: spotP ? +spotP.price : null, basis: mk && ix ? (mk / ix - 1) * 100 : null,
     H1, H4: h4 && kl(h4), D1: d1 && kl(d1), W1: w1 && kl(w1), SH1: sh1 && kl(sh1), SD1: sd1 && kl(sd1), SH4: sh4 && kl(sh4),
     M: m1 && kl(m1), mMin: 1, oiSerie: oi5 ? oi5.map(x => ({t: +x.timestamp, q: +x.sumOpenInterest})).sort((a, b) => a.t - b.t) : [], oiQ, mk,
@@ -116,13 +126,14 @@ async function gerar(){
     bal: bal && bal.media ? Object.assign({}, bal, {leitura: bal.pctl != null && window.Baleias ? window.Baleias.leitura(bal.pctl, bal.media.delta) : null}) : null,
     hl, oiPer: sf && Array.isArray(sf.oiPer) ? sf.oiPer : null, liqLocal,
     urpd, pBtc: base === "BTC" ? preco : pBtcJ ? +pBtcJ.price : null,
-    linhas: hs.map(d => ({p: d.pts[0].p, alerta: d.alerta, nota: d.nota})), zonas: (desenhos || []).filter(d => d.tipo === "zonaLiq" || d.tipo === "retangulo").length,
+    linhas: hs.map(d => ({p: d.pts[0].p, alerta: d.alerta, nota: d.nota})), zonas: (desRel || []).filter(d => d.tipo === "zonaLiq" || d.tipo === "retangulo").length,
     usarMapa: typeof cfg === "undefined" || cfg.relMapa !== false,
     mapa: mapaR ? {shorts: mapaR.shorts, longs: mapaR.longs, s5: mapaR.s5, l5: mapaR.l5, fonte: "site"} : null,
     ant, flx, dem, fundo, eventos: typeof eventos !== "undefined" ? eventos : [], sf, ex, acum};
   const {texto, snap} = RC.montar(D);
   try { localStorage.setItem("liqmap-rel-ult-" + s, JSON.stringify(snap)); } catch (e) {}
   if (nuvem) { nuvem[s] = snap; salvarUltNuvem(nuvem); }
+  else if (REL_K) fetch(`${URL_VIGIA}/reldados?s=${s}&k=${REL_K}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(snap)}).catch(() => {});
   return texto;
 }
 

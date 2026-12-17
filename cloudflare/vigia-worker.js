@@ -246,6 +246,24 @@ export default {
         return new Response(JSON.stringify({atualizado: Math.floor(Date.now() / 1000), fonte: "Yahoo Finance (ICE U.S. Dollar Index)", preco: x.meta.regularMarketPrice, ant: x.meta.chartPreviousClose || x.meta.previousClose, velas: vel}), {headers: cab});
       } catch (e) { return new Response(JSON.stringify({erro: e.message}), {status: 502, headers: cab}); }
     }
+    // dados pessoais do relatório para o site aberto pelo celular (botão "📱 Relatório completo do site"): as linhas do
+    // gráfico, a lista de carteiras e o relatório anterior (seção 6c), que no PC vêm da sincronização. Mesma chave da
+    // conferência (só quem tem o token do bot gera). POST grava o relatório novo para a próxima comparação.
+    if (u.pathname === "/reldados") {
+      const cab = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"};
+      if (req.method === "OPTIONS") return new Response(null, {headers: cab});
+      try {
+        const b = await base(env);
+        if (!TG || u.searchParams.get("k") !== await chaveConferir(TG.token)) return new Response(JSON.stringify({erro: "chave inválida"}), {status: 403, headers: cab});
+        const s = String(u.searchParams.get("s") || "").toUpperCase(); if (!/^[A-Z]{2,6}USDT$/.test(s)) return new Response(JSON.stringify({erro: "moeda?"}), {status: 400, headers: cab});
+        const mapaRel = (await conteudo(b.g, ARQ_REL)) || {};
+        if (req.method === "POST") { const snap = await req.json().catch(() => null);
+          if (snap && snap.t && snap.s === s) { mapaRel[s] = snap; await gh(env, "/gists/" + b.gid, {method: "PATCH", body: {files: {[ARQ_REL]: {content: JSON.stringify(mapaRel)}}}}); }
+          return new Response(JSON.stringify({ok: true}), {headers: cab}); }
+        let des = [], cart = []; try { des = JSON.parse(b.dados["liqmap-des-" + s] || "[]"); } catch (e) {} try { cart = JSON.parse(b.dados["liqmap-carteiras"] || "[]"); } catch (e) {}
+        return new Response(JSON.stringify({desenhos: des, carteiras: cart, ult: mapaRel[s] || null}), {headers: cab});
+      } catch (e) { return new Response(JSON.stringify({erro: e.message}), {status: 500, headers: cab}); }
+    }
     if (u.pathname === "/conferir") {   // segunda fonte para o relatório do site
       const cab = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"};
       try {
@@ -520,7 +538,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 43, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 44, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -538,7 +556,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 43, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 44, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -682,8 +700,10 @@ function guardarRel(chat, m, txt){ const id = [...crypto.getRandomValues(new Uin
 // "📱 Relatório completo do site": abre o site no celular já montando o relatório daquela moeda (o celular acessa a
 // Binance, o servidor do bot não) — sai igual ao do PC, com top traders, basis e spot × futuros.
 const SITE_SIMB = ["BTC", "ETH", "SOL", "XRP", "QNT"];
-const botoesCopiar = (m, id) => ({reply_markup: {inline_keyboard: [
-  ...(SITE_SIMB.includes(m) ? [[{text: "📱 Relatório completo do site (gera no celular)", url: "https://geffmb.github.io/liqmap/?rel=" + m + "USDT"}]] : []),
+let CHAVE_REL = "";   // chave da conferência, calculada quando o bot atende (vai no link para o site ter linhas, carteiras e 2ª fonte)
+// chave só no relatório do dono: convidados recebem o link sem ela (o site do celular deles não lê as suas linhas e carteiras)
+const botoesCopiar = (m, id, chave = "") => ({reply_markup: {inline_keyboard: [
+  ...(SITE_SIMB.includes(m) ? [[{text: "📱 Relatório completo do site (gera no celular)", url: "https://geffmb.github.io/liqmap/?rel=" + m + "USDT" + (chave ? "&k=" + chave : "")}]] : []),
   [{text: "🔗 Copiar tudo de uma vez", url: ORIGEM_WORKER + "/rel/" + id}],
   [{text: "📄 Arquivo .txt", callback_data: "copiar:" + m + ":arq"}, {text: "📋 Em blocos", callback_data: "copiar:" + m + ":txt"}]]}});
 function paginaRel(r){
@@ -1247,8 +1267,9 @@ async function comando(env, b, cmd, m, args){
   }
   if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return enviar("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m, {}, b.bot); return enviar(textoFundo(m, f)); }
   if (cmd === "site" || cmd === "relatoriosite") { const mm = m && SITE_SIMB.includes(m) ? m : "ETH";
-    return enviar(`📱 Relatório completo do site para ${mm}: toque no botão. O site abre no navegador do celular e monta o relatório igual ao do PC (leva uns 10–20 s). Depois é só tocar em Copiar ou Compartilhar.`, {reply_markup: {inline_keyboard: [[{text: "📱 Gerar relatório de " + mm, url: "https://geffmb.github.io/liqmap/?rel=" + mm + "USDT"}]]}}); }
-  if (cmd === "relatorio") { const t = await textoRelatorio(m, b.dados, b.bot, {env, b}); return enviar(t, botoesCopiar(m, guardarRel(TG.chat, m, t))); }
+    CHAVE_REL = await chaveConferir(TG.token);
+    return enviar(`📱 Relatório completo do site para ${mm}: toque no botão. O site abre no navegador do celular e monta o relatório igual ao do PC (leva uns 10–20 s). Depois é só tocar em Copiar ou Compartilhar.`, {reply_markup: {inline_keyboard: [[{text: "📱 Gerar relatório de " + mm, url: "https://geffmb.github.io/liqmap/?rel=" + mm + "USDT&k=" + CHAVE_REL}]]}}); }
+  if (cmd === "relatorio") { CHAVE_REL = await chaveConferir(TG.token); const t = await textoRelatorio(m, b.dados, b.bot, {env, b}); return enviar(t, botoesCopiar(m, guardarRel(TG.chat, m, t), CHAVE_REL)); }
 }
 
 // ---------- avisos automáticos (chamado pelo vigia a cada minuto) ----------
