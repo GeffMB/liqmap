@@ -227,6 +227,13 @@ export default {
   async fetch(req, env, ctx) {
     const u = new URL(req.url);
     if (u.pathname !== "/tg") ORC = null;
+    if (u.pathname.startsWith("/rel/")) {   // página "copiar tudo" do relatório (ver guardarRel)
+      const id = u.pathname.slice(5).replace(/[^0-9a-f]/g, ""), achar = () => Object.values(ULT_REL).find(r => r.id === id && Date.now() - r.t < 24 * 36e5);
+      let r = id.length === 24 ? achar() : null;
+      if (!r && id.length === 24 && env.GIST_TOKEN) { try { await acharGist(env); GUARDA_LIDA = false; await lerGuarda(env); r = achar(); } catch (e) {} }
+      if (!r) return new Response("Relatório não encontrado ou vencido (fica guardado por 1 dia). Gere outro no bot.", {status: 404, headers: {"Content-Type": "text/plain; charset=utf-8"}});
+      return new Response(paginaRel(r), {headers: {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex"}});
+    }
     if (u.pathname === "/dxy") {   // DXY (índice do dólar) para o gráfico do site: velas do Yahoo Finance, com CORS
       const cab = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "max-age=10"};
       const BASES = {"1m": ["1m", "5d"], "5m": ["5m", "1mo"], "15m": ["15m", "60d"], "1h": ["60m", "1y"], "1d": ["1d", "10y"], "1wk": ["1wk", "max"]};
@@ -513,7 +520,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 41, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 42, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -531,7 +538,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 41, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 42, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -666,8 +673,29 @@ async function enviar(txt, extra = {}){
 // botões "📄 Arquivo .txt" (arquivo para baixar ou compartilhar, ex.: com o Claude) e "📋 Texto para copiar"
 // (blocos com botão de copiar do Telegram).
 const ULT_REL = {};
-function guardarRel(chat, m, txt){ ULT_REL[String(chat)] = {m, t: Date.now(), txt}; GUARDA_NOVO = true; }
-const botoesCopiar = m => ({reply_markup: {inline_keyboard: [[{text: "📄 Arquivo .txt", callback_data: "copiar:" + m + ":arq"}, {text: "📋 Texto para copiar", callback_data: "copiar:" + m + ":txt"}]]}});
+// "🔗 Copiar tudo de uma vez": página do próprio Worker com o relatório inteiro e um botão que copia tudo (o Telegram
+// corta mensagens em 4.096 caracteres). O endereço tem um código aleatório de cada relatório e vale por 1 dia.
+const ORIGEM_WORKER = "https://liqmap-vigia.gefersonmarques.workers.dev";
+function guardarRel(chat, m, txt){ const id = [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, "0")).join("");
+  ULT_REL[String(chat)] = {m, t: Date.now(), txt, id}; GUARDA_NOVO = true; return id; }
+const botoesCopiar = (m, id) => ({reply_markup: {inline_keyboard: [[{text: "🔗 Copiar tudo de uma vez", url: ORIGEM_WORKER + "/rel/" + id}],
+  [{text: "📄 Arquivo .txt", callback_data: "copiar:" + m + ":arq"}, {text: "📋 Em blocos", callback_data: "copiar:" + m + ":txt"}]]}});
+function paginaRel(r){
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const quando = new Date(r.t - 3 * 36e5).toISOString().slice(0, 16).replace("T", " ");
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Relatório LiqMap ${r.m}</title><style>
+body{margin:0;font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;background:#f4f5f8;color:#131722}
+.top{position:sticky;top:0;background:#fff;border-bottom:1px solid #e0e3eb;padding:10px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.top b{flex:1;min-width:160px}button{font:600 15px inherit;border:0;border-radius:10px;padding:11px 16px;min-height:44px;cursor:pointer;background:#2962ff;color:#fff}
+button.sec{background:#fff;color:#2962ff;border:1px solid #2962ff}#ok{color:#089981;font-weight:600;font-size:14px}
+pre{white-space:pre-wrap;word-wrap:break-word;margin:0;padding:14px;font:13px/1.5 ui-monospace,Consolas,monospace}</style></head><body>
+<div class="top"><b>Relatório ${r.m} · ${quando}</b><button id="c">📋 Copiar tudo</button><button id="s" class="sec" hidden>Compartilhar</button><span id="ok"></span></div>
+<pre id="t">${esc(r.txt)}</pre>
+<script>const t=document.getElementById("t").textContent,ok=document.getElementById("ok");
+document.getElementById("c").onclick=async()=>{try{await navigator.clipboard.writeText(t);ok.textContent="✓ copiado ("+t.length.toLocaleString("pt-BR")+" caracteres)";}catch(e){const r=document.createRange();r.selectNodeContents(document.getElementById("t"));const s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand("copy");ok.textContent="✓ copiado";}};
+if(navigator.share){const b=document.getElementById("s");b.hidden=false;b.onclick=()=>navigator.share({title:"Relatório LiqMap ${r.m}",text:t}).catch(()=>{});}</script></body></html>`;
+}
 async function copiarRel(chat, m, modo){
   const r = ULT_REL[String(chat)];
   if (!r || r.m !== m || Date.now() - r.t > 24 * 36e5) return enviar(`Não achei o último relatório de ${m} (guardo por 1 dia). Gere de novo com /relatorio${m}.`, {chat_id: chat});
@@ -1212,7 +1240,7 @@ async function comando(env, b, cmd, m, args){
     return enviar(await criarAlerta(env, m, args));
   }
   if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return enviar("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m, {}, b.bot); return enviar(textoFundo(m, f)); }
-  if (cmd === "relatorio") { const t = await textoRelatorio(m, b.dados, b.bot, {env, b}); guardarRel(TG.chat, m, t); return enviar(t, botoesCopiar(m)); }
+  if (cmd === "relatorio") { const t = await textoRelatorio(m, b.dados, b.bot, {env, b}); return enviar(t, botoesCopiar(m, guardarRel(TG.chat, m, t))); }
 }
 
 // ---------- avisos automáticos (chamado pelo vigia a cada minuto) ----------
@@ -1738,7 +1766,7 @@ async function atenderConvidado(env, b, c, upd){
   if (cmd === "preco") return diga(await textoPreco(m, dados), atal);
   if (cmd === "grafico") return enviarGrafico(m, args, dados, c.chat);
   if (cmd === "fundo") { if (!MOEDAS_BOT[m].cm) return diga("O Painel de fundo existe para BTC e ETH."); const f = await calcFundo(m, {}, b.bot); return diga(textoFundo(m, f)); }
-  if (cmd === "relatorio") { const t = (await textoRelatorio(m, dados, b.bot)).replace("6) MINHAS LINHAS", "6) MEUS ALERTAS"); guardarRel(c.chat, m, t); return diga(t, botoesCopiar(m)); }
+  if (cmd === "relatorio") { const t = (await textoRelatorio(m, dados, b.bot)).replace("6) MINHAS LINHAS", "6) MEUS ALERTAS"); return diga(t, botoesCopiar(m, guardarRel(c.chat, m, t))); }
   if (cmd === "alerta") {
     const h = await pega(kraken(m, 60)), ref = h ? h[h.length - 1].c : null;
     if (!args) return diga(`${m} está em ${P(ref)}. Envie o preço do alerta, por exemplo:\n/alerta${m} ${ref ? +ref.toPrecision(3) : 1000}\n/alerta${m} -5% (5% abaixo do preço atual)`);
