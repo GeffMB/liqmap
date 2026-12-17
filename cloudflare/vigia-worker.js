@@ -538,7 +538,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 45, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 46, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -556,7 +556,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 45, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 46, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -2294,9 +2294,21 @@ function perfil(v){
   const N = 120, w = (hi - lo) / N || 1, vol = new Float64Array(N);
   for (const k of v) { const a = Math.max(0, Math.floor((k.l - lo) / w)), z = Math.min(N - 1, Math.floor((k.h - lo) / w)); for (let b = a; b <= z; b++) vol[b] += (k.q || 1) / (z - a + 1); }
   let poc = 0; for (let b = 1; b < N; b++) if (vol[b] > vol[poc]) poc = b;
-  const tot = vol.reduce((a, x) => a + x, 0); let a = poc, z = poc, s = vol[poc];
+  // 2º nó: o maior pico local afastado do POC (pelo menos 10 faixas ≈ 8% da faixa de preço) e separado por um vale.
+  // Se tiver 85% ou mais do volume do POC, os dois contam como nós e a área de valor cresce a partir dos DOIS
+  // (sem isso, quando os picos trocam de posição a área de valor inteira pula de lugar)
+  let n2 = -1;
+  for (let b = 0; b < N; b++) { if (Math.abs(b - poc) < 10) continue;
+    if ((b > 0 && vol[b - 1] > vol[b]) || (b < N - 1 && vol[b + 1] > vol[b])) continue;
+    let vale = Infinity; for (let c = Math.min(b, poc); c <= Math.max(b, poc); c++) vale = Math.min(vale, vol[c]);
+    if (vale > vol[b] * 0.8) continue;
+    if (n2 < 0 || vol[b] > vol[n2]) n2 = b; }
+  const duplo = n2 >= 0 && vol[n2] >= vol[poc] * 0.85;
+  const tot = vol.reduce((a, x) => a + x, 0); let a = duplo ? Math.min(poc, n2) : poc, z = duplo ? Math.max(poc, n2) : poc, s = 0;
+  for (let b = a; b <= z; b++) s += vol[b];
   while (s < tot * 0.7 && (a > 0 || z < N - 1)) { const da = a > 0 ? vol[a - 1] : -1, dz = z < N - 1 ? vol[z + 1] : -1; if (dz >= da) s += vol[++z]; else s += vol[--a]; }
-  return {poc: lo + (poc + 0.5) * w, vah: lo + (z + 1) * w, val: lo + a * w};
+  return {poc: lo + (poc + 0.5) * w, vah: lo + (z + 1) * w, val: lo + a * w,
+    no2: duplo ? lo + (n2 + 0.5) * w : null, no2pct: duplo ? vol[n2] / vol[poc] * 100 : null};
 }
 // POCs de cada dia (ou semana) que o preço ainda não voltou a tocar (dias em horário UTC, semanas começando na segunda)
 function pocsNus(v, seg, n, tipo){
@@ -2676,7 +2688,7 @@ function montar(D){
     if (ac.length) L.push(`  Maiores concentrações de custo ACIMA (resistências: quem está no prejuízo tende a vender no zero a zero): ${ac.map(fx).join("; ")}`);
   } catch (e) {} }
   const vp = perfil(HN && HN.slice(-24 * 30));
-  if (vp && preco) L.push(`- Perfil de volume (30 dias, 1h): POC ${P(vp.poc)} | topo da área de valor (VAH) ${P(vp.vah)} | fundo (VAL) ${P(vp.val)} — preço ${preco >= vp.vah ? "acima da área de valor" : preco <= vp.val ? "abaixo da área de valor" : "dentro da área de valor"}`);
+  if (vp && preco) L.push(`- Perfil de volume (30 dias, 1h): POC ${P(vp.poc)}${vp.no2 ? ` · 2º nó ${P(vp.no2)} (${Math.round(vp.no2pct)}% do volume do POC)` : ""} | topo da área de valor (VAH) ${P(vp.vah)} | fundo (VAL) ${P(vp.val)} — preço ${preco >= vp.vah ? "acima da área de valor" : preco <= vp.val ? "abaixo da área de valor" : "dentro da área de valor"}${vp.no2 ? `\n  ⚠️ Dois picos de volume quase do mesmo tamanho: o POC pode alternar entre ${P(Math.min(vp.poc, vp.no2))} e ${P(Math.max(vp.poc, vp.no2))} de um relatório para outro. Trate os dois como nós importantes; a área de valor já considera os dois (por isso não pula).` : ""}`);
   if (preco) { const nus = [...pocsNus(HN && HN.slice(-24 * 31), 86400, 30, "dia"), ...pocsNus(H4, 7 * 86400, 12, "semana")]
       .map(x => Object.assign(x, {d: (x.preco / preco - 1) * 100})).sort((a, b) => Math.abs(a.d) - Math.abs(b.d)).slice(0, 8);
     if (nus.length) L.push("- POCs nus (ainda não tocados, costumam atrair o preço): " + nus.map(p => `${p.tipo} ${diaMes(p.ini + 432e5, "UTC")} em ${P(p.preco)} (${pc(p.d)})`).join("; ")); }
