@@ -395,7 +395,7 @@ function alavEm(serie, i, cfg = {}, antNivel = null){
   const sB = oi7 == null ? 0 : px7 != null && Math.abs(px7) < 0.05 ? clamp(oi7 / 0.10, 0, 1) : clamp(oi7 / 0.20, 0, 1) * 0.5;
   const sF = f3 == null ? 0 : f3 >= 0.01 ? clamp((f3 - 0.01) / 0.015, 0, 1) : f3 < 0 ? clamp(-f3 / 0.01, 0, 1) : 0;
   const nota = sP + sR + sB + sF;
-  const limpaAgora = pctl <= 25 || (limp && i - limp.k <= 7 && limp.frac < 0.34);
+  const limpaAgora = pctl <= 25 || (pctl <= 60 && limp && i - limp.k <= 7 && limp.frac < 0.34);
   let n = limpaAgora ? 0 : nota < C.cortes[0] ? 1 : nota < C.cortes[1] ? 2 : 3;
   // folga: só troca de nível quando a nota passa do corte com margem (evita trocar a cada relatório)
   const a = NIVEIS_ALAV.indexOf(antNivel);
@@ -427,14 +427,14 @@ function secaoAlav(D, A){
   if (fsf.length >= 3) serie[serie.length - 1].f = fsf[Math.floor(fsf.length / 2)];
   const cal = A.calib || null, r = alavEm(serie, serie.length - 1, cal && cal.cortes ? {cortes: cal.cortes} : {}, D.ant && D.ant.alavNivel);
   if (!r) return null;
-  const ult = s[s.length - 1], idade = (D.agora - ult.d * 864e5) / 36e5;
+  const ult = s[s.length - 1], idade = (D.agora - (A.atualizadoCZ ? A.atualizadoCZ * 1000 : ult.d * 864e5)) / 36e5;
   if (!aoVivo && idade > 36) return null;   // série velha (o GitHub não atualizou): melhor não mostrar
   const nomes = (A.corretoras || []).filter((x, i, a) => a.indexOf(x) === i).join(", ");
   const L = [], NOME = {limpa: "LIMPA", normal: "NORMAL", carregada: "CARREGADA", perigosa: "PERIGOSA"};
   const expl = {limpa: "alavancagem baixa ou recém-limpa: movimentos tendem a ser menos violentos",
-    normal: "nada fora do comum", carregada: "acima do normal: movimento forte fica mais provável, ainda sem os sinais de excesso juntos",
-    perigosa: "grande, montada rápido e com um lado pagando caro: risco alto de cascata de liquidações"};
-  L.push(`- Alavancagem (somada: ${nomes || "corretoras da Coinalyze"}${aoVivo ? ", leitura de agora" : `, leitura de ${Math.round(idade)}h atrás`}): ${NOME[r.nivel]} — nota ${f2(r.nota, 1)} de 5 → ${expl[r.nivel]}`);
+    normal: "nada fora do comum", carregada: "acima do normal, mas sem os sinais de excesso juntos (sozinha, no histórico quase não muda a chance de movimento forte)",
+    perigosa: "grande, montada rápido e/ou com um lado pagando caro: no histórico, cascatas de liquidação ficaram bem mais frequentes"};
+  L.push(`- Alavancagem (somada: ${nomes || "corretoras da Coinalyze"}${aoVivo ? ", leitura de agora" : idade < 1 ? ", atualizada há menos de 1h" : `, leitura de ${Math.round(idade)}h atrás`}): ${NOME[r.nivel]} — nota ${f2(r.nota, 1)} de 5 → ${expl[r.nivel]}`);
   L.push(`  Tamanho: ${r.temOferta ? `${f2(r.razao, 2)}% da oferta de ${D.base} em contratos abertos` : "contratos abertos (em moedas)"} · acima de ${Math.round(r.pctl)}% dos últimos 90 dias`);
   if (r.limp) { const lp = r.limp, rap = lp.dias <= 5 && lp.frac >= 0.66 ? "reconstrução RÁPIDA (a limpeza já foi quase toda reposta)" : lp.frac >= 0.66 ? "já reposta quase toda, mas devagar" : lp.frac >= 0.34 ? "reposta em parte" : "ainda pouco reposta (efeito da limpeza continua)";
     L.push(`  Última limpeza: open interest −${f2(lp.q * 100, 1)}% até ${diaMes(lp.dMin * 864e5, "UTC")} · desde então ${pc(lp.recon * 100, 1)} em ${lp.dias} dia${lp.dias === 1 ? "" : "s"} (repôs ${Math.round(Math.min(lp.frac, 1.5) * 100)}% do que saiu) → ${rap}`); }
@@ -448,9 +448,14 @@ function secaoAlav(D, A){
     if (an && an[1]) L.push(`  Hyperliquid (DEX, fora da soma): open interest ${pc((u[1] / an[1] - 1) * 100, 1)} em ${Math.round((u[0] - an[0]) / 3600)}h`); }
   const ld = ladoAlav(D, r.f3);
   if (ld.total >= 3) L.push(`  Lotada de quem? ${ld.lado === "equilibrado" ? "EQUILIBRADO" : ld.lado} (${ld.nL} sinais de longs × ${ld.nS} de shorts em ${ld.total}: ${ld.v.map(x => `${x.nome} ${x.lado === "L" ? "long" : x.lado === "S" ? "short" : "neutro"}`).join(", ")}) → `
-    + (ld.lado === "LONGS" ? "numa cascata, quem sofre são os comprados: a QUEDA tende a acelerar" : ld.lado === "SHORTS" ? "numa cascata, quem sofre são os vendidos: a ALTA tende a acelerar (short squeeze)" : "sem lado claramente apertado"));
+    + (ld.lado === "LONGS" ? "se vier cascata, quem sofre são os comprados (a queda acelera)" : ld.lado === "SHORTS" ? "se vier cascata, quem sofre são os vendidos (a alta acelera: short squeeze)" : "sem lado claramente apertado"));
+  // o que o histórico diz da DIREÇÃO quando a alavancagem está alta e um lado paga funding
+  const dh = cal && cal.dir && r.n >= 2 ? (r.f3 >= 0.012 ? ["comprados pagando funding alto", cal.dir.fundingAlto] : r.f3 < 0 ? ["vendidos pagando funding", cal.dir.fundingNeg] : null) : null;
+  if (dh && dh[1] && dh[1].n >= 30 && dh[1].queda1 != null) L.push(`  Direção no histórico: com alavancagem carregada/perigosa e ${dh[0]}, a queda de ${cal.dirPct}% veio ANTES da alta de ${cal.dirPct}% em ${Math.round(dh[1].queda1)}% das vezes (${dh[1].n} dias)`
+    + (dh[1].queda1 <= 40 ? " → na maioria das vezes o preço subiu primeiro" : dh[1].queda1 >= 60 ? " → na maioria das vezes o preço caiu primeiro" : " → sem direção clara"));
   const h = cal && cal.niveis && cal.niveis[r.nivel];
-  if (h && h.n >= 30 && cal.base) L.push(`  Histórico (desde ${cal.desde}): em ${h.n} dias com nível ${r.nivel}, o ${D.base} andou ${cal.mov}%+ para algum lado em 7 dias em ${Math.round(h.mov)}% das vezes (média de todos os dias: ${Math.round(cal.base.mov)}%)`);
+  if (h && h.n >= 30 && cal.base) L.push(`  Histórico (desde ${cal.desde}, dia a dia): com nível ${r.nivel} (${h.n} dias), o ${D.base} andou ${cal.mov}%+ para algum lado em 7 dias em ${Math.round(h.mov)}% das vezes (média ${Math.round(cal.base.mov)}%)`
+    + (h.casc != null && cal.base.casc != null ? ` e teve cascata de liquidações (2× o normal) em ${Math.round(h.casc)}% (média ${Math.round(cal.base.casc)}%)` : ""));
   return {L, r, lado: ld};
 }
 function secaoConferencia(sf, x){

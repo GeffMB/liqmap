@@ -18,7 +18,7 @@ const ok = p => p.catch(() => null);
 const kl = k => k.map(x => ({t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], q: +x[7], b: +x[10]}));
 function carregar(src, global){ return new Promise((res, rej) => { if (window[global]) return res(window[global]);
   const sc = document.createElement("script"); sc.src = src; sc.onload = () => res(window[global]); sc.onerror = () => rej(new Error("não carregou " + src)); document.head.append(sc); }); }
-const coreP = () => carregar("relatorio-core.js?v=11", "RelCore");
+const coreP = () => carregar("relatorio-core.js?v=12", "RelCore");
 
 // ---------- segunda fonte: os mesmos números por outras corretoras (via vigia do Cloudflare + Coinalyze) ----------
 const URL_VIGIA = "https://liqmap-vigia.gefersonmarques.workers.dev";
@@ -131,7 +131,7 @@ async function gerar(){
     usarMapa: typeof cfg === "undefined" || cfg.relMapa !== false,
     mapa: mapaR ? {shorts: mapaR.shorts, longs: mapaR.longs, s5: mapaR.s5, l5: mapaR.l5, fonte: "site"} : null,
     ant, flx, dem, fundo, eventos: typeof eventos !== "undefined" ? eventos : [], sf, ex, acum,
-    alav: await alavP.then(a => a && a[base] ? Object.assign({calib: a.calib && a.calib[base]}, a[base]) : null)};
+    alav: await alavP.then(a => a && a[base] ? Object.assign({calib: a.calib && a.calib[base], atualizadoCZ: a.atualizadoCZ}, a[base]) : null)};
   const {texto, snap} = RC.montar(D);
   try { localStorage.setItem("liqmap-rel-ult-" + s, JSON.stringify(snap)); } catch (e) {}
   if (nuvem) { nuvem[s] = snap; salvarUltNuvem(nuvem); }

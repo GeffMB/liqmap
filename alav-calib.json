@@ -1,5 +1,5 @@
 {
- "gerado": "2026-12-23T19:45:02.540Z",
+ "gerado": "2026-12-23T19:46:04.572Z",
  "metodo": "dia a dia com RelCore.alavEm; 'mov' = % dos dias com movimento de 10% (BTC) / 14% (ETH)+ para algum lado em 7 dias; 'casc' = % com liquidações dos 7 dias seguintes ≥ 2× a mediana do ano; 'queda1' = % em que a queda de 8%/11% veio antes da alta",
  "moedas": {
   "BTC": {
@@ -18,28 +18,28 @@
    },
    "niveis": {
     "limpa": {
-     "n": 491,
-     "mov": 23,
-     "casc": 22.8,
-     "queda1": 46.6
+     "n": 449,
+     "mov": 22,
+     "casc": 21.8,
+     "queda1": 48.9
     },
     "normal": {
-     "n": 377,
-     "mov": 24.9,
-     "casc": 18.5,
-     "queda1": 36.1
+     "n": 385,
+     "mov": 24.4,
+     "casc": 18.4,
+     "queda1": 35.9
     },
     "carregada": {
-     "n": 444,
-     "mov": 23.9,
-     "casc": 19.8,
-     "queda1": 53
+     "n": 478,
+     "mov": 25.3,
+     "casc": 20.9,
+     "queda1": 51
     },
     "perigosa": {
      "n": 154,
-     "mov": 34.4,
-     "casc": 36.6,
-     "queda1": 50.9
+     "mov": 33.8,
+     "casc": 37.3,
+     "queda1": 50.5
     }
    },
    "antigo": {
@@ -64,19 +64,19 @@
    },
    "dir": {
     "fundingAlto": {
-     "n": 66,
-     "mov": 33.3,
-     "casc": 65.2,
-     "queda1": 30.9
+     "n": 70,
+     "mov": 34.3,
+     "casc": 65.7,
+     "queda1": 28.8
     },
     "fundingNeg": {
-     "n": 47,
-     "mov": 14.9,
-     "casc": 8.7,
+     "n": 55,
+     "mov": 12.7,
+     "casc": 7.4,
      "queda1": 31
     }
    },
-   "trocasMes": 6.8,
+   "trocasMes": 6.9,
    "trocasMesAntigo": 9.4,
    "desde": "2022-12"
   },
@@ -96,10 +96,10 @@
    },
    "niveis": {
     "limpa": {
-     "n": 433,
-     "mov": 19.9,
-     "casc": 21,
-     "queda1": 55
+     "n": 385,
+     "mov": 19,
+     "casc": 20,
+     "queda1": 54.9
     },
     "normal": {
      "n": 181,
@@ -108,16 +108,16 @@
      "queda1": 43.8
     },
     "carregada": {
-     "n": 670,
+     "n": 720,
      "mov": 26,
-     "casc": 21.5,
-     "queda1": 50.5
+     "casc": 21.8,
+     "queda1": 51.1
     },
     "perigosa": {
-     "n": 182,
-     "mov": 18.7,
-     "casc": 33.5,
-     "queda1": 29.6
+     "n": 180,
+     "mov": 18.9,
+     "casc": 34.4,
+     "queda1": 28.6
     }
    },
    "antigo": {
@@ -142,19 +142,19 @@
    },
    "dir": {
     "fundingAlto": {
-     "n": 94,
+     "n": 101,
      "mov": 14.9,
-     "casc": 45.7,
-     "queda1": 41.7
+     "casc": 46.5,
+     "queda1": 42.2
     },
     "fundingNeg": {
-     "n": 69,
-     "mov": 20.3,
-     "casc": 15.9,
-     "queda1": 22.9
+     "n": 78,
+     "mov": 21.8,
+     "casc": 14.1,
+     "queda1": 21.6
     }
    },
-   "trocasMes": 5.7,
+   "trocasMes": 5.6,
    "trocasMesAntigo": 8.9,
    "desde": "2022-12"
   }

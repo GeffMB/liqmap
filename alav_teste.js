@@ -54,7 +54,7 @@ for (const m of Object.keys(H).filter(k => H[k] && H[k].serie && H[k].serie.leng
     if (ok && sc != null && (!okM || scM == null || sc > scM)) melhor = {cortes: [c1, c2], t}; }
   const t = melhor.t, novo = lift(t.niveis.perigosa, t.base), velho = lift(t.antigo.lotada, t.base);
   saida.moedas[m] = Object.assign({cortes: melhor.cortes, liftPerigosa: r1(novo), liftLotadaAntiga: r1(velho), melhorQueAntiga: novo != null && velho != null && novo > velho}, t);
-  calib[m] = {cortes: melhor.cortes, desde: t.desde, mov: MOV[m], base: t.base, niveis: t.niveis, melhorQueAntiga: saida.moedas[m].melhorQueAntiga};
+  calib[m] = {cortes: melhor.cortes, desde: t.desde, mov: MOV[m], dirPct: DIR[m], base: t.base, niveis: t.niveis, dir: t.dir, antigoLotada: t.antigo.lotada, melhorQueAntiga: saida.moedas[m].melhorQueAntiga};
   console.log(`\n${m} (desde ${t.desde}, ${t.base.n} dias) cortes ${melhor.cortes.join("/")} · movimento ${MOV[m]}%+ em 7d na média: ${t.base.mov}% · cascata: ${t.base.casc}% · queda antes da alta: ${t.base.queda1}%`);
   for (const [nv, x] of Object.entries(t.niveis)) console.log(`  novo ${nv.padEnd(10)} n=${String(x.n).padStart(4)} mov ${x.mov}% casc ${x.casc}% queda1 ${x.queda1}%`);
   for (const [nv, x] of Object.entries(t.antigo)) console.log(`  antigo ${nv.padEnd(8)} n=${String(x.n).padStart(4)} mov ${x.mov}% casc ${x.casc}% queda1 ${x.queda1}%`);
