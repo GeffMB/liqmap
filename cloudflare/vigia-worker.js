@@ -274,6 +274,17 @@ export default {
         return new Response(JSON.stringify(await conferir(m, b)), {headers: cab});
       } catch (e) { return new Response(JSON.stringify({erro: e.message}), {status: 500, headers: cab}); }
     }
+    if (u.pathname === "/oihist") {   // histórico diário de open interest somado das corretoras (Coinalyze) para o alavancagem.json do GitHub
+      const cab = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"};
+      try {
+        await base(env);
+        if (!TG || u.searchParams.get("k") !== await chaveConferir(TG.token)) return new Response(JSON.stringify({erro: "chave inválida"}), {status: 403, headers: cab});
+        const m = String(u.searchParams.get("m") || "BTC").toUpperCase();
+        if (!MOEDAS_LIQ.includes(m)) return new Response(JSON.stringify({erro: "moeda sem dados"}), {status: 400, headers: cab});
+        if (!CZ) return new Response(JSON.stringify({erro: "sem Coinalyze"}), {status: 503, headers: cab});
+        return new Response(JSON.stringify(await oiHistorico(m, +u.searchParams.get("desde") || 1577836800)), {headers: cab});
+      } catch (e) { return new Response(JSON.stringify({erro: e.message}), {status: 500, headers: cab}); }
+    }
     if (u.pathname === "/tg" && req.method === "POST") {
       // mensagens do Telegram: confere o segredo, responde 200 na hora e processa em segundo plano
       let upd; try { upd = await req.json(); } catch (e) { return new Response("ok"); }
@@ -547,7 +558,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 48, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 49, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -565,7 +576,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 48, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 49, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -1054,6 +1065,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
   // Com a Binance à vista bloqueando o servidor, a reserva (OKX/Kraken) não tem compra a mercado: nem busca.
   const bnBloq = Date.now() < BN_BLOQ_ATE, temFut = !!(dz && dz.H1 && dz.H1.length > 24);
   const acumP = pega(jget(SITE + "acumulacao.json"));
+  const alavP = pega(jget(SITE + "alavancagem.json"));
   const [w1, sh1, sd1, sh4, spotJ, btcJ, flx, dem, urpd, evJ, mapaG, bal] = await Promise.all([
     pega(jget(`${vis}/klines?symbol=${s}&interval=1w&limit=1000`)), bnBloq && temFut ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=1h&limit=${temFut ? 200 : 1000}`)),
     bnBloq && temFut ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=1d&limit=${temFut ? 40 : 500}`)), bnBloq ? null : pega(jget(`${vis}/klines?symbol=${s}&interval=4h&limit=181`)),
@@ -1116,7 +1128,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
     urpd, pBtc: m === "BTC" ? preco : btcJ ? +btcJ.price : pBtcHL,
     linhas: hs.map(d => ({p: d.pts[0].p, alerta: d.alerta, nota: d.nota})), zonas: ds.filter(d => d.tipo === "zonaLiq" || d.tipo === "retangulo").length,
     usarMapa, mapa: mapaG ? {shorts: mapaG.acima.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), longs: mapaG.abaixo.map(z => ({preco: z.pico, dist: z.dist, forca: z.forca})), acima5: mapaG.acima5, fonte: "gate"} : null,
-    ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex, acum: await acumP};
+    ant, flx, dem, fundo, eventos: evJ && evJ.eventos || [], sf, ex, acum: await acumP, alav: await alavP.then(a => a && a[m] ? Object.assign({calib: a.calib && a.calib[m]}, a[m]) : null)};
   let {texto, snap} = RelCore.montar(D);
   if (!mapaG && mapaErro) texto = texto.replace("- mapa indisponível agora", `- mapa indisponível agora (${mapaErro})`);
   // diagnóstico: quantas consultas o relatório gastou do limite do Cloudflare (para saber se algo ficou de fora por isso)
@@ -2167,6 +2179,33 @@ function linhasOIcorretoras(oiA, mk, px, hl, m){
   return L;
 }
 
+// histórico DIÁRIO (desde 2020) de open interest por corretora em dólar, funding médio, liquidações e preço,
+// para o alavancagem.json (gerado pelo GitHub) e para o teste histórico da leitura de alavancagem
+async function oiHistorico(m, desde){
+  const ate = Math.floor(Date.now() / 1000), mk = (await mercadosCZ())[m] || [], usdt = mk.filter(x => x.q === "USDT");
+  const nome = x => x.ex.replace(/ ?(futures|perpetual)/i, ""), syms = mk.map(x => x.symbol).join(",");
+  const bnS = (mk.find(x => /binance/i.test(x.ex) && x.q === "USDT") || mk[0] || {}).symbol;
+  const p = {interval: "daily", from: desde, to: ate};
+  const [oh, fh, lq, px] = await Promise.all([
+    cz("/open-interest-history", Object.assign({symbols: syms, convert_to_usd: "true"}, p)),
+    cz("/funding-rate-history", Object.assign({symbols: usdt.map(x => x.symbol).join(",")}, p)),
+    cz("/liquidation-history", Object.assign({symbols: syms, convert_to_usd: "true"}, p)),
+    cz("/ohlcv-history", Object.assign({symbols: bnS}, p))]);
+  const dia = t => Math.floor(t / 86400), dias = new Map();
+  const D = t => { const d = dia(t); if (!dias.has(d)) dias.set(d, {oi: {}, f: [], l: 0, s: 0}); return dias.get(d); };
+  for (const x of px || []) for (const y of x.history || []) Object.assign(D(y.t), {o: +y.o, h: +y.h, l0: +y.l, c: +y.c});
+  for (const x of oh || []) { const s = mk.find(y => y.symbol === x.symbol); if (!s) continue; const k = nome(s);
+    for (const y of x.history || []) { const o = D(y.t).oi; o[k] = (o[k] || 0) + +y.c; } }
+  for (const x of fh || []) for (const y of x.history || []) D(y.t).f.push(+y.c);
+  for (const x of lq || []) for (const y of x.history || []) { const d = D(y.t); d.l += +y.l || 0; d.s += +y.s || 0; }
+  const ks = [...dias.keys()].filter(d => dias.get(d).c).sort((a, b) => a - b), exs = [...new Set(mk.map(nome))];
+  const r = x => x == null ? null : Math.round(x);
+  return {m, atualizado: Date.now(), corretoras: exs, dias: ks,
+    px: ks.map(d => { const x = dias.get(d); return [x.o, x.h, x.l0, x.c]; }),
+    oi: Object.fromEntries(exs.map(e => [e, ks.map(d => r(dias.get(d).oi[e]))])),
+    fund: ks.map(d => { const f = dias.get(d).f; return f.length ? +(f.reduce((a, b) => a + b, 0) / f.length).toFixed(5) : null; }),
+    liqL: ks.map(d => r(dias.get(d).l)), liqS: ks.map(d => r(dias.get(d).s))};
+}
 async function conferir(m, b){
   const agoraS = Math.floor(Date.now() / 1000), out = {m, quando: Date.now(), fontes: []};
   const [kr, ctx, mapa, gf] = await Promise.all([pega(kraken(m, 1440)), pega(hlCtx()), pega(textoMapa(m, true)),
@@ -2597,6 +2636,99 @@ async function extras(o){
 }
 
 // ---------- seção 10: conferência com a segunda fonte ----------
+// =====================================================================================
+// ALAVANCAGEM SOMADA DAS CORRETORAS (alavancagem.json, gerado pelo GitHub com a Coinalyze):
+// em vez de "open interest da Binance acima de X% dos últimos 30 dias" (que pula de 80% para 90% com 1-2% de
+// mudança e volta a "lotada" horas depois de qualquer limpeza), junta 4 peças numa nota de 0 a 5:
+//   tamanho (open interest em moedas ÷ oferta da moeda, comparado com 90 dias), ritmo de reconstrução depois da
+//   última limpeza, alavancagem sendo montada sem o preço andar (7 dias) e funding (lado pagando caro).
+// O MESMO cálculo roda no teste histórico (alav_teste.js), que mede se a nota prevê movimentos grandes.
+// =====================================================================================
+const ALAV_PAD = {limpeza: 0.07, cortes: [1.75, 3], folga: 0.25};
+const NIVEIS_ALAV = ["limpa", "normal", "carregada", "perigosa"];
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// serie: [{d (dia UTC), c, h, l, oiC (contratos em moedas, somado), f (funding médio % por 8h), sp (oferta)}]; i = índice de "agora"
+function alavEm(serie, i, cfg = {}, antNivel = null){
+  const C = Object.assign({}, ALAV_PAD, cfg), x = serie[i];
+  if (!x || !x.oiC) return null;
+  const raz = y => y && y.oiC ? (y.sp ? y.oiC / y.sp * 100 : y.oiC) : null, r0 = raz(x);
+  const jan = serie.slice(Math.max(0, i - 89), i + 1).map(raz).filter(v => v != null);
+  if (jan.length < 30) return null;
+  const pctl = jan.filter(v => v <= r0).length / jan.length * 100;
+  // última limpeza: a maior queda do open interest em até 5 dias, nos últimos 30 dias
+  let limp = null;
+  for (let k = Math.max(5, i - 30); k <= i; k++) { const y = serie[k]; if (!y.oiC) continue;
+    let mx = 0; for (let j = k - 5; j < k; j++) if (serie[j] && serie[j].oiC > mx) mx = serie[j].oiC;
+    const q = mx ? 1 - y.oiC / mx : 0; if (q >= C.limpeza && (!limp || q > limp.q)) limp = {q, k, d: y.d, de: mx}; }
+  // depois da limpeza, o ponto mais baixo até agora é o fundo da limpeza
+  if (limp) { let mn = limp.k; for (let k = limp.k; k <= i; k++) if (serie[k].oiC && serie[k].oiC < serie[mn].oiC) mn = k;
+    limp.min = serie[mn].oiC; limp.dMin = serie[mn].d; limp.dias = i - mn;
+    limp.recon = x.oiC / limp.min - 1; limp.frac = clamp((x.oiC - limp.min) / (limp.de - limp.min), 0, 2); }
+  const a7 = serie[i - 7], oi7 = a7 && a7.oiC ? x.oiC / a7.oiC - 1 : null, px7 = a7 && a7.c ? x.c / a7.c - 1 : null;
+  const fs = serie.slice(Math.max(0, i - 2), i + 1).map(y => y.f).filter(v => v != null), f3 = fs.length ? fs.reduce((a, b) => a + b, 0) / fs.length : null;
+  const sP = clamp(pctl / 42.5, 0, 2);
+  const sR = limp && limp.dias <= 10 ? clamp(limp.frac, 0, 1) * (limp.dias <= 5 ? 1 : 0.7) : 0;
+  const sB = oi7 == null ? 0 : px7 != null && Math.abs(px7) < 0.05 ? clamp(oi7 / 0.10, 0, 1) : clamp(oi7 / 0.20, 0, 1) * 0.5;
+  const sF = f3 == null ? 0 : f3 >= 0.01 ? clamp((f3 - 0.01) / 0.015, 0, 1) : f3 < 0 ? clamp(-f3 / 0.01, 0, 1) : 0;
+  const nota = sP + sR + sB + sF;
+  const limpaAgora = pctl <= 25 || (limp && i - limp.k <= 7 && limp.frac < 0.34);
+  let n = limpaAgora ? 0 : nota < C.cortes[0] ? 1 : nota < C.cortes[1] ? 2 : 3;
+  // folga: só troca de nível quando a nota passa do corte com margem (evita trocar a cada relatório)
+  const a = NIVEIS_ALAV.indexOf(antNivel);
+  if (a >= 1 && n >= 1 && Math.abs(n - a) === 1 && !limpaAgora) { const corte = C.cortes[Math.min(n, a) - 1]; if (Math.abs(nota - corte) < C.folga) n = a; }
+  return {nivel: NIVEIS_ALAV[n], n, nota, partes: {sP, sR, sB, sF}, pctl, razao: r0, temOferta: !!x.sp, limp, oi7, px7, f3, oiC: x.oiC, d: x.d};
+}
+// "lotada de quem?": funding, contas, top traders, baleias × varejo e mapa até ±5%
+function ladoAlav(D, f3){
+  const v = [], add = (nome, lado) => v.push({nome, lado});
+  if (f3 != null) add("funding", f3 >= 0.012 ? "L" : f3 < 0 ? "S" : "");
+  if (D.ls && D.ls.pct != null) add("contas", D.ls.pct >= 65 ? "L" : D.ls.pct <= 45 ? "S" : "");
+  if (D.top && D.top.pct != null) add("top traders", D.top.pct >= 60 ? "L" : D.top.pct <= 45 ? "S" : "");
+  if (D.bal && D.bal.media && D.bal.media.delta != null) add("baleias × varejo", D.bal.media.delta <= -5 ? "L" : D.bal.media.delta >= 5 ? "S" : "");
+  if (D.mapa && D.mapa.s5 != null && D.mapa.l5 != null && D.usarMapa !== false) add("mapa ±5%", D.mapa.l5 > D.mapa.s5 * 1.3 ? "L" : D.mapa.s5 > D.mapa.l5 * 1.3 ? "S" : "");
+  const nL = v.filter(x => x.lado === "L").length, nS = v.filter(x => x.lado === "S").length;
+  const lado = nL >= 3 && nL - nS >= 2 ? "LONGS" : nS >= 3 && nS - nL >= 2 ? "SHORTS" : "equilibrado";
+  return {lado, nL, nS, total: v.length, v};
+}
+// linhas do relatório; devolve também o resultado para a foto (6c) e o painel de fundo
+function secaoAlav(D, A){
+  const s = A && A.serie; if (!Array.isArray(s) || s.length < 40) return null;
+  const serie = s.map(x => Object.assign({}, x)), hoje = Math.floor(D.agora / 864e5), preco = D.preco;
+  // leitura ao vivo: soma das corretoras da 2ª fonte (mesmos contratos da Coinalyze) no lugar do dia de hoje
+  let aoVivo = false;
+  if (D.sf && D.sf.oi && D.sf.oi.usd && preco) { const oiC = D.sf.oi.usd / preco, u = serie[serie.length - 1];
+    const novo = {d: hoje, c: preco, h: preco, l: preco, oiC, f: u.f, sp: u.sp};
+    if (u.d === hoje) Object.assign(u, {c: preco, oiC}); else if (u.d === hoje - 1 || u.d < hoje) serie.push(novo); aoVivo = true; }
+  const fsf = D.sf && D.sf.funding ? Object.values(D.sf.funding).filter(v => v != null && isFinite(v)).sort((a, b) => a - b) : [];
+  if (fsf.length >= 3) serie[serie.length - 1].f = fsf[Math.floor(fsf.length / 2)];
+  const cal = A.calib || null, r = alavEm(serie, serie.length - 1, cal && cal.cortes ? {cortes: cal.cortes} : {}, D.ant && D.ant.alavNivel);
+  if (!r) return null;
+  const ult = s[s.length - 1], idade = (D.agora - ult.d * 864e5) / 36e5;
+  if (!aoVivo && idade > 36) return null;   // série velha (o GitHub não atualizou): melhor não mostrar
+  const nomes = (A.corretoras || []).filter((x, i, a) => a.indexOf(x) === i).join(", ");
+  const L = [], NOME = {limpa: "LIMPA", normal: "NORMAL", carregada: "CARREGADA", perigosa: "PERIGOSA"};
+  const expl = {limpa: "alavancagem baixa ou recém-limpa: movimentos tendem a ser menos violentos",
+    normal: "nada fora do comum", carregada: "acima do normal: movimento forte fica mais provável, ainda sem os sinais de excesso juntos",
+    perigosa: "grande, montada rápido e com um lado pagando caro: risco alto de cascata de liquidações"};
+  L.push(`- Alavancagem (somada: ${nomes || "corretoras da Coinalyze"}${aoVivo ? ", leitura de agora" : `, leitura de ${Math.round(idade)}h atrás`}): ${NOME[r.nivel]} — nota ${f2(r.nota, 1)} de 5 → ${expl[r.nivel]}`);
+  L.push(`  Tamanho: ${r.temOferta ? `${f2(r.razao, 2)}% da oferta de ${D.base} em contratos abertos` : "contratos abertos (em moedas)"} · acima de ${Math.round(r.pctl)}% dos últimos 90 dias`);
+  if (r.limp) { const lp = r.limp, rap = lp.dias <= 5 && lp.frac >= 0.66 ? "reconstrução RÁPIDA (a limpeza já foi quase toda reposta)" : lp.frac >= 0.66 ? "já reposta quase toda, mas devagar" : lp.frac >= 0.34 ? "reposta em parte" : "ainda pouco reposta (efeito da limpeza continua)";
+    L.push(`  Última limpeza: open interest −${f2(lp.q * 100, 1)}% até ${diaMes(lp.dMin * 864e5, "UTC")} · desde então ${pc(lp.recon * 100, 1)} em ${lp.dias} dia${lp.dias === 1 ? "" : "s"} (repôs ${Math.round(Math.min(lp.frac, 1.5) * 100)}% do que saiu) → ${rap}`); }
+  else L.push(`  Última limpeza: nenhuma queda de ${Math.round(ALAV_PAD.limpeza * 100)}%+ do open interest nos últimos 30 dias → alavancagem acumulando sem ser testada`);
+  if (r.oi7 != null) L.push(`  7 dias: open interest ${pc(r.oi7 * 100, 1)} com preço ${pc(r.px7 * 100, 1)} → ` + (r.oi7 >= 0.05 && Math.abs(r.px7) < 0.05 ? "alavancagem sendo montada sem o preço sair do lugar (combustível acumulando)"
+    : r.oi7 >= 0.05 ? "posições novas acompanhando o movimento" : r.oi7 <= -0.05 ? "posições sendo fechadas (desalavancando)" : "sem mudança relevante"));
+  if (r.f3 != null) L.push(`  Qualidade: funding ${fsf.length >= 3 ? "mediano das corretoras" : "médio"} ${f2(r.f3, 4)}% por 8h → ` + (r.f3 >= 0.02 ? "comprados pagando CARO: alavancagem direcional na compra (é a que vira cascata)"
+    : r.f3 >= 0.012 ? "comprados pagando um pouco acima do normal" : r.f3 < 0 ? "vendidos pagando: alavancagem direcional na venda (combustível para short squeeze)"
+    : "neutro: boa parte do open interest pode ser proteção (hedge) e arbitragem de fundos, que não vira cascata"));
+  const hl = A.hl; if (Array.isArray(hl) && hl.length >= 2) { const u = hl[hl.length - 1], an = hl.filter(x => u[0] - x[0] >= 20 * 3600).pop();
+    if (an && an[1]) L.push(`  Hyperliquid (DEX, fora da soma): open interest ${pc((u[1] / an[1] - 1) * 100, 1)} em ${Math.round((u[0] - an[0]) / 3600)}h`); }
+  const ld = ladoAlav(D, r.f3);
+  if (ld.total >= 3) L.push(`  Lotada de quem? ${ld.lado === "equilibrado" ? "EQUILIBRADO" : ld.lado} (${ld.nL} sinais de longs × ${ld.nS} de shorts em ${ld.total}: ${ld.v.map(x => `${x.nome} ${x.lado === "L" ? "long" : x.lado === "S" ? "short" : "neutro"}`).join(", ")}) → `
+    + (ld.lado === "LONGS" ? "numa cascata, quem sofre são os comprados: a QUEDA tende a acelerar" : ld.lado === "SHORTS" ? "numa cascata, quem sofre são os vendidos: a ALTA tende a acelerar (short squeeze)" : "sem lado claramente apertado"));
+  const h = cal && cal.niveis && cal.niveis[r.nivel];
+  if (h && h.n >= 30 && cal.base) L.push(`  Histórico (desde ${cal.desde}): em ${h.n} dias com nível ${r.nivel}, o ${D.base} andou ${cal.mov}%+ para algum lado em 7 dias em ${Math.round(h.mov)}% das vezes (média de todos os dias: ${Math.round(cal.base.mov)}%)`);
+  return {L, r, lado: ld};
+}
 function secaoConferencia(sf, x){
   const L = ["10) CONFERÊNCIA COM SEGUNDA FONTE (outras corretoras; diminui a margem de erro)"];
   if (!sf || sf.erro) { L.push("- indisponível: " + ((sf && sf.erro) || "sem resposta")); return L; }
@@ -2774,6 +2906,7 @@ function montar(D){
 
   // 6b. futuros por período e alavancagem
   const statusDe = {}; let pctlAlav = null, pctlAlavUsd = null;
+  let AV = null; try { AV = D.alav ? secaoAlav(D, D.alav) : null; } catch (e) { AV = null; }
   if (D.M && D.M.length > 12 && D.oiQ) {
     const M = D.M, mMin = D.mMin || 1, serie = D.oiSerie || [], oiQ = D.oiQ, pF = M[M.length - 1].c;
     const oiEm = t => { let r = null; for (const x of serie) { if (x.t <= t) r = x; else break; } return r; };
@@ -2786,7 +2919,8 @@ function montar(D){
     }
     if (D.oiD && D.oiD.length >= 5) { const d = D.oiD.map(x => x.q); pctlAlav = d.filter(x => x <= oiQ).length / d.length * 100;
       const faixaAlav = p => p >= 85 ? "LOTADA (risco de cascata de liquidações)" : p >= 50 ? "elevada" : "normal";
-      L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${faixaAlav(pctlAlav)}`);
+      if (AV) { L.push(...AV.L); L.push(`  Só Binance, 30 dias (leitura antiga): open interest acima de ${Math.round(pctlAlav)}% das leituras → ${faixaAlav(pctlAlav).split(" (")[0]}`); }
+      else L.push(`- Alavancagem: open interest acima de ${Math.round(pctlAlav)}% das leituras dos últimos 30 dias → ${faixaAlav(pctlAlav)}`);
       const dv = D.oiD.filter(x => x.v > 0);
       if (dv.length >= 10 && D.mk) { const at = oiQ * D.mk, pico = dv.reduce((a, x) => x.v > a.v ? x : a), mn = dv.reduce((a, x) => x.v < a.v ? x : a);
         pctlAlavUsd = dv.filter(x => x.v <= at).length / dv.length * 100;
@@ -2796,19 +2930,23 @@ function montar(D){
           + (Math.abs(pctlAlav - pctlAlavUsd) >= 30 ? (pctlAlav > pctlAlavUsd ? " → a queda do preço baixou o valor em dólar, mas o número de contratos continua alto: o risco de cascata segue o de moedas" : " → o valor em dólar subiu com o preço, mas o número de contratos não: alavancagem real menor do que parece em dólar") : " → as duas leituras concordam"));
         L.push(`  Open interest em dólar: ${us(at)} · ${pc((at / pico.v - 1) * 100, 1)} do pico de 30 dias (${us(pico.v)} em ${diaMes(pico.t, "UTC")}) · ${pc((at / mn.v - 1) * 100, 1)} da mínima de 30 dias (${us(mn.v)} em ${diaMes(mn.t, "UTC")})`
           + (at / mn.v - 1 <= 0.05 ? " → limpeza perto da do fundo do período" : " → ainda acima da limpeza do fundo do período")); } }
+    else if (AV) L.push(...AV.L);
     if (D.top || D.ls) L.push(`- Top traders comprados (por tamanho de posição): ${D.top ? Math.round(D.top.pct) + "%" : "indisponível no bot"}` + (D.ls ? ` · contas compradas: ${Math.round(D.ls.pct)}%` : ""));
     if (D.oiPer && D.oiPer.length) L.push(...D.oiPer);
     L.push("");
   }
+  else if (AV) { L.push("6b) ALAVANCAGEM (somada das corretoras)"); L.push(...AV.L); L.push(""); }
 
   // 6c. o que mudou desde o último relatório (do site ou do bot)
   const snap = {t: agora, s, preco, funding: D.funding ? D.funding.atual : null, alav: pctlAlav, alavUsd: pctlAlavUsd, top: D.top ? D.top.pct : null, contas: D.ls ? D.ls.pct : null,
-    oiUsd: D.oiQ && D.mk ? D.oiQ * D.mk : null, ag1h: statusDe["1h"] || null, origem: D.origem};
+    oiUsd: D.oiQ && D.mk ? D.oiQ * D.mk : null, ag1h: statusDe["1h"] || null, origem: D.origem,
+    alavNivel: AV ? AV.r.nivel : null, alavNota: AV ? AV.r.nota : null, alavLado: AV ? AV.lado.lado : null};
   const ant = D.ant;
   if (ant && agora - ant.t > 3 * 6e4 && agora - ant.t < 7 * DIA) {
     L.push(`6c) O QUE MUDOU DESDE O ÚLTIMO RELATÓRIO (${dataCurta(ant.t)}${ant.origem === "bot" ? ", bot" : ant.origem === "site" ? ", site" : ""} → agora)`);
     const lin = (nome, a, b, fmt, dif) => { if (a == null || b == null) return; L.push(`- ${nome}: ${fmt(a)} → ${fmt(b)}${dif ? " (" + dif(a, b) + ")" : ""}`); };
     lin("Preço", ant.preco, snap.preco, P, (a, b) => pc((b / a - 1) * 100, 2));
+    if (ant.alavNivel && snap.alavNivel) L.push(`- Alavancagem somada: ${ant.alavNivel} (nota ${f2(ant.alavNota, 1)}) → ${snap.alavNivel} (nota ${f2(snap.alavNota, 1)})${ant.alavLado && snap.alavLado && ant.alavLado !== snap.alavLado ? ` · lado apertado: ${ant.alavLado} → ${snap.alavLado}` : ""}`);
     lin("Alavancagem (percentil 30 dias)", ant.alav, snap.alav, x => Math.round(x) + "%", (a, b) => (b - a >= 0 ? "+" : "−") + Math.abs(Math.round(b - a)) + " p.p.");
     lin("Alavancagem em dólar (percentil 30 dias)", ant.alavUsd, snap.alavUsd, x => Math.round(x) + "%", (a, b) => (b - a >= 0 ? "+" : "−") + Math.abs(Math.round(b - a)) + " p.p.");
     lin("Funding", ant.funding, snap.funding, x => (x < 0 ? "−" : "+") + Math.abs(x).toFixed(4).replace(".", ",") + "%", (a, b) => b < 0 && a >= 0 ? "virou negativo: vendidos pagando" : b >= 0 && a < 0 ? "virou positivo: comprados pagando" : Math.abs(b - a) < 0.0005 ? "estável" : b > a ? "subiu" : "caiu");
@@ -2945,6 +3083,6 @@ function montar(D){
   return {texto: L.join("\n"), snap};
 }
 
-return {montar, fundo, avaliarFundo, pontuarFundo, catFundo, placarFundo, ITENS_FUNDO, acumUltimo, extras, kl, hashRibbons, leituraBaleias, P, pc, us, f2, MOEDAS_FUNDO};
+return {montar, fundo, alavEm, ladoAlav, NIVEIS_ALAV, avaliarFundo, pontuarFundo, catFundo, placarFundo, ITENS_FUNDO, acumUltimo, extras, kl, hashRibbons, leituraBaleias, P, pc, us, f2, MOEDAS_FUNDO};
 })();
 // <<< RELCORE
