@@ -547,7 +547,7 @@ async function vigiar(env, quando, forcarStatus = false) {
   const arquivos = {};
   const minuto = Math.floor(agora / 60);
   if (mudouSync || forcarStatus || minuto % 10 === 0 || !estado.ultimo || agora - estado.ultimo > 900 || estado.ativos !== ativos || JSON.stringify(estado.errosPreco || {}) !== JSON.stringify(errosPreco))
-    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 47, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
+    arquivos[ARQ_VIGIA] = {content: JSON.stringify({ultimo: agora, disparados, ativos, fonte: "cloudflare", versao: 48, telegram: !!TG, carteiras: Object.keys(novosSnaps).length, fontesPreco, errosPreco})};
   if (mudouCart || (rastreadas.length && minuto % 10 === 0)) arquivos[ARQ_CART] = {content: JSON.stringify({ultimo: agora, fonte: "cloudflare", snaps: novosSnaps})};
   if (novoEv) arquivos[ARQ_EV] = {content: novoEv};
   if (mudouSync) {
@@ -565,7 +565,7 @@ async function vigiar(env, quando, forcarStatus = false) {
     arquivos[ARQ_SYNC] = {content: JSON.stringify(novo)};
   }
   if (Object.keys(arquivos).length) await gh(env, "/gists/" + gid, {method: "PATCH", body: {files: arquivos}});
-  return {ok: true, versao: 47, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
+  return {ok: true, versao: 48, robosGitHub: forcarStatus ? await conferirTokenGH(env) : undefined, chaves: forcarStatus ? Object.fromEntries(Object.entries(await validadeChaves(env)).map(([k, x]) => [k, x.estado])) : undefined, telegram: TG ? "conectado (@" + (TG.bot || "bot") + ")" : "desligado", gist: gid, ativos, disparados: avisos, carteiras: rastreadas.length, avisosCarteiras: avisosCart, avisosEventos: avisosEv, fontesPreco, errosPreco, quando: quando.toISOString()};
 }
 
 // ---------- eventos econômicos: mesma lógica do vigia.py (planejar_eventos) ----------
@@ -1956,7 +1956,7 @@ const FONTES_NEWS = [
   {nome: "CoinDesk", url: "https://www.coindesk.com/arc/outboundfeeds/rss/"},
   {nome: "The Block", url: "https://www.theblock.co/rss.xml"},
   {nome: "Cointelegraph", url: "https://cointelegraph.com/rss"}];
-const NEWS_FORTE = /\b(etfs?|sec|fed|fomc|juros|rate cuts?|blackrock|hack(ed|er|ers)?|hackead|exploit|roub|liquidat|liquida[çc]|tether|saylor|microstrategy|trump|tarifa|tariffs?|cpi|infla[çc][ãa]o|inflation|fal[êe]ncia|bankrupt|reserva estrat|strategic reserve|crash|despenc|plung|all-time high|recorde|record high|powell|stablecoin act|genius act|clarity act)/i;
+const NEWS_FORTE = /\b(etfs?|sec|fed|fomc|juros|rate cuts?|blackrock|hack(ed|er|ers)?|hackead|exploit|roub|liquidat|liquida[çc]|tether|saylor|microstrategy|trump|tarifa|tariffs?|cpi|infla[çc][ãa]o|inflation|fal[êe]ncia|bankrupt|reserva estrat|strategic reserve|crash|despenc|plung|all-time high|recorde|record high|powell|stablecoin act|genius act|clarity act|quantum|qu[âa]ntic|post-quantum|p[óo]s-qu[âa]ntic|bip[- ]?360|anthropic|openai)/i;
 const limpaXML = s => String(s || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&#8220;|&#8221;|&quot;/g, '"').replace(/&#8216;|&#8217;|&#039;/g, "'").replace(/&#8211;|&#8212;/g, "–").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
 async function lerNoticias(){
   const out = [];
