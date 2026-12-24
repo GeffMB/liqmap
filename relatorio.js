@@ -113,7 +113,13 @@ async function gerar(){
   const valida = x => x && x.t && (!x.s || x.s === s) && (!x.preco || !preco || Math.abs(Math.log(preco / x.preco)) < Math.log(1.5));
   const rd = REL_K ? await relDados(s) : null;   // celular aberto pelo bot: linhas e relatório anterior vêm do Worker
   const ant = [loc, nuvem && nuvem[s], rd && rd.ult].filter(valida).sort((a, b) => b.t - a.t)[0] || null;
-  const desRel = (desenhos && desenhos.length) || !rd || !Array.isArray(rd.desenhos) ? desenhos : rd.desenhos.filter(d => !d.del);
+  // linhas da moeda do relatório: lidas da chave dela (a lista na memória pode ser de outra moeda)
+  let desS = desenhos;
+  if (typeof desSimb !== "undefined" && desSimb && desSimb !== s) { try { desS = JSON.parse(localStorage.getItem("liqmap-des-" + s) || "[]"); } catch (e) { desS = []; } }
+  const desRel0 = (desS && desS.length) || !rd || !Array.isArray(rd.desenhos) ? (desS || []) : rd.desenhos.filter(d => !d.del);
+  // linha a mais de 4× (ou menos de ¼) do preço não é desta moeda (ex.: linha do ETH na lista do BTC): fica de fora
+  const longe = d => preco > 0 && (d.pts || []).some(q => q && q.p > 0 && Math.abs(Math.log(q.p / preco)) > Math.log(4));
+  const desRel = desRel0.filter(d => !longe(d)), linhasFora = desRel0.length - desRel.length;
   const hs = (desRel || []).filter(d => (d.tipo === "horizontal" || d.tipo === "raioH") && d.pts && d.pts[0]);
   const D = {origem: "site", base, simb: s, agora, preco, spot: spotP ? +spotP.price : null, basis: mk && ix ? (mk / ix - 1) * 100 : null,
     H1, H4: h4 && kl(h4), D1: d1 && kl(d1), W1: w1 && kl(w1), SH1: sh1 && kl(sh1), SD1: sd1 && kl(sd1), SH4: sh4 && kl(sh4),
@@ -132,7 +138,12 @@ async function gerar(){
     mapa: mapaR ? {shorts: mapaR.shorts, longs: mapaR.longs, s5: mapaR.s5, l5: mapaR.l5, fonte: "site"} : null,
     ant, flx, dem, fundo, eventos: typeof eventos !== "undefined" ? eventos : [], sf, ex, acum,
     alav: await alavP.then(a => a && a[base] ? Object.assign({calib: a.calib && a.calib[base], atualizadoCZ: a.atualizadoCZ}, a[base]) : null)};
-  const {texto, snap} = RC.montar(D);
+  let {texto, snap} = RC.montar(D);
+  if (linhasFora) {   // avisa no próprio relatório (seção 3) que linhas de outra moeda foram deixadas de fora
+    const av = `  ⚠️ ${linhasFora} linha(s) longe demais do preço de ${base} (provavelmente de outra moeda) ficaram fora desta lista; abra o gráfico de ${base} para conferir.`;
+    texto = /\n- Minhas linhas no gráfico:[^\n]*/.test(texto) ? texto.replace(/(\n- Minhas linhas no gráfico:[^\n]*)/, "$1\n" + av)
+      : texto.replace("\n\n4) MAPA", "\n- Minhas linhas no gráfico: nenhuma desta moeda\n" + av + "\n\n4) MAPA");
+  }
   try { localStorage.setItem("liqmap-rel-ult-" + s, JSON.stringify(snap)); } catch (e) {}
   if (nuvem) { nuvem[s] = snap; salvarUltNuvem(nuvem); }
   else if (REL_K) fetch(`${URL_VIGIA}/reldados?s=${s}&k=${REL_K}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(snap)}).catch(() => {});

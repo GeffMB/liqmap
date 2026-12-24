@@ -2020,6 +2020,7 @@ async function recalcular(manterZoom){
     espelharFaixa(chart, alvo);
     assinatura = "";
     atualizarLegenda(); desenharZonas(); atualizarDicaLiq(); carregarMVRV(); carregarFNG();
+    if (!DEMO && desSimb === simbCarga && velas.length) limparMistura(velas[velas.length - 1].close);
     if (DEMO && cfg.ind.spot && spot == null) conectarSpot();
     if (eExtra()) { $("status").textContent = "DXY · " + dxyInfo.fonte + " · sem mapa de liquidações (não é cripto)"; $("status2").textContent = "DXY " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}); }
     else $("status").textContent = (mapa.barrasOI ? "" : "Sem Open Interest para o período · ") + (baseMapa(cfg.tf) === "1d" && cfg.tf !== "1d" ? "Mapa dos últimos 30 dias · " : "") + "Mapa de " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}) + (DEMO ? " · DADOS DE TESTE" : "");
@@ -2153,6 +2154,7 @@ $("bSimb").textContent = cfg.simbolo + " ▾";
 montarTfs(); desenharLista();
 // ================= ferramentas de desenho (barra da esquerda) =================
 const desCanvas = $("des"), dctx = desCanvas.getContext("2d");
+let desSimb = null;   // de qual moeda é a lista "desenhos" carregada (salvar sempre na chave dela, nunca na de outra moeda)
 let ferramenta = "cursor", desenhos = [], rascunho = null, medida = null, desVersao = 1, desDesenhada = 0;
 let ima = false, travado = false, ocultos = false;
 const COR_DES = "#2962ff";
@@ -2292,13 +2294,16 @@ function acaoBarra(id){
 function carregarDesenhos(){
   try { desenhos = JSON.parse(localStorage.getItem("liqmap-des-" + cfg.simbolo) || "[]"); } catch(e) { desenhos = []; }
   if (!Array.isArray(desenhos)) desenhos = [];
+  desSimb = cfg.simbolo;
   rascunho = null; medida = null; selecionado = -1; desVersao++;
   if ($("selbar")) $("selbar").classList.remove("on");
   if ($("f_cursor")) atualizarBarra();
 }
 function salvarDesenhos(){
   // cada desenho tem um id e a hora da última edição (usados para juntar mudanças vindas de outro aparelho)
-  const ch = "liqmap-des-" + cfg.simbolo, antes = new Map();
+  // a lista na memória é de outra moeda (troca de moeda no meio de uma edição): não grava por cima da moeda atual
+  if (desSimb && desSimb !== cfg.simbolo) { carregarDesenhos(); return; }
+  const ch = "liqmap-des-" + (desSimb || cfg.simbolo), antes = new Map();
   try { for (const d of JSON.parse(localStorage.getItem(ch) || "[]")) if (d && d.id) antes.set(d.id, JSON.stringify(Object.assign({}, d, {mod: 0}))); } catch (e) {}
   for (const d of desenhos) {
     if (!d.id) d.id = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -2312,6 +2317,23 @@ function salvarDesenhos(){
   }
   agendarSync(4000, ch);
   desVersao++; atualizarBarra();
+}
+
+// Desenhos de outra moeda gravados por engano nesta lista (mesmo id na lista de outra moeda e preço muito longe do
+// desta, ex.: linhas do ETH a 1.500 na lista do BTC): tira daqui. A cópia certa continua na outra moeda, e a
+// sincronização apaga só desta moeda (registro "moeda|id"), sem mexer na outra.
+function limparMistura(preco){
+  if (!preco || !desenhos.length || desSimb !== cfg.simbolo) return;
+  const fora = d => (d.pts || []).some(q => q && q.p > 0 && Math.abs(Math.log(q.p / preco)) > Math.log(4));
+  const outros = new Set();
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith("liqmap-des-") && k !== "liqmap-des-" + desSimb) try { for (const d of JSON.parse(localStorage.getItem(k) || "[]")) if (d && d.id) outros.add(d.id); } catch (e) {}
+  }
+  const antes = desenhos.length;
+  desenhos = desenhos.filter(d => !(d && d.id && outros.has(d.id) && fora(d)));
+  const n = antes - desenhos.length;
+  if (n) { selecionado = -1; salvarDesenhos(); avisar(n + (n > 1 ? " linhas de outra moeda estavam" : " linha de outra moeda estava") + " na lista de " + desSimb.replace("USDT", "") + " por engano e " + (n > 1 ? "foram retiradas" : "foi retirada") + " (continua na moeda certa)."); }
 }
 
 // ---------- conversão tempo/preço <-> tela ----------
@@ -2778,7 +2800,7 @@ const lerLista = t => { try { return comIds(JSON.parse(t || "[]")); } catch (e) 
 // Junta os desenhos deste aparelho (L), da nuvem (R) e da última sincronização (B).
 // Apagar só vale com registro em "apagados" (feito pelo aparelho que apagou). Um desenho que sumiu da nuvem SEM esse
 // registro foi perdido por duas gravações ao mesmo tempo (dois computadores, ou o vigia) e é devolvido, em vez de apagado.
-function juntarDesenhos(lTxt, rTxt, bTxt, apag = {}){
+function juntarDesenhos(lTxt, rTxt, bTxt, apag = {}, chave = ""){
   const L = lerLista(lTxt), R = lerLista(rTxt), B = lerLista(bTxt);
   const mL = new Map(L.map(d => [d.id, d])), mR = new Map(R.map(d => [d.id, d])), mB = new Map(B.map(d => [d.id, d]));
   const js = x => x ? JSON.stringify(Object.assign({}, x, {mod: 0})) : "";
@@ -2790,7 +2812,8 @@ function juntarDesenhos(lTxt, rTxt, bTxt, apag = {}){
     if (l && r) { const lc = js(l) !== js(b), rc = js(r) !== js(b); v = !rc ? l : !lc ? r : ((r.mod || 0) > (l.mod || 0) ? r : l); }
     else if (l) v = l;                 // novo daqui, ou sumiu da nuvem sem registro de apagado: fica
     else v = b ? null : r;             // estava aqui e foi apagado aqui: fica apagado; senão é novo de outro aparelho
-    if (v && apag[id] && (v.mod || 0) <= apag[id]) v = null;   // apagado em outro aparelho (ou pelo bot)
+    const ap = Math.max(apag[id] || 0, apag[chave + "|" + id] || 0);   // "chave|id" = apagado só desta moeda
+    if (v && ap && (v.mod || 0) <= ap) v = null;   // apagado em outro aparelho (ou pelo bot)
     if (v) out.push(v);
   }
   return JSON.stringify(out);
@@ -2830,16 +2853,23 @@ async function sincronizar(){
     // registra o que foi apagado NESTE aparelho desde a última sincronização (para os outros apagarem também)
     const apag = {}, agoraMs = Date.now();
     for (const [id, t] of Object.entries(rem.apagados || {})) if (agoraMs - t < 90 * 864e5) apag[id] = t;
+    const idsDe = {}; for (const k of chavesLocais()) if (k.startsWith("liqmap-des-")) idsDe[k] = new Set(lerLista(valorLocal(k)).map(d => d.id));
     for (const k of Object.keys(B)) if (k.startsWith("liqmap-des-")) {
-      const aqui = new Set(lerLista(valorLocal(k)).map(d => d.id));
-      for (const d of lerLista(B[k])) if (!aqui.has(d.id) && !apag[d.id]) { apag[d.id] = agoraMs; mudouNuvem = true; }
+      const aqui = idsDe[k] || new Set();
+      for (const d of lerLista(B[k])) {
+        if (aqui.has(d.id) || apag[d.id]) continue;
+        // saiu desta moeda mas continua em outra (era uma cópia por engano): apaga só nesta moeda
+        const emOutra = Object.keys(idsDe).some(k2 => k2 !== k && idsDe[k2].has(d.id));
+        const chaveAp = emOutra ? k + "|" + d.id : d.id;
+        if (!apag[chaveAp]) { apag[chaveAp] = agoraMs; mudouNuvem = true; }
+      }
     }
     for (const k of new Set([...chavesLocais(), ...Object.keys(R), ...Object.keys(B)])) {
       if (!deveSync(k)) { if (k in R) mudouNuvem = true; continue; }   // limpa da nuvem o que não deve ir para lá
       const l = valorLocal(k), r = k in R ? R[k] : null, b = k in B ? B[k] : null;
       const lc = l !== b, rc = r !== b;
       let v, m;
-      if (k.startsWith("liqmap-des-") && rc) { v = juntarDesenhos(l, r, b, apag); m = Math.max(Lmod[k] || 0, Rmod[k] || 0); }
+      if (k.startsWith("liqmap-des-") && (rc || Object.keys(apag).some(a => a.startsWith(k + "|")))) { v = juntarDesenhos(l, r, b, apag, k); m = Math.max(Lmod[k] || 0, Rmod[k] || 0); }
       else if (!rc) { v = l; m = Lmod[k] || Rmod[k] || 0; }
       else if (!lc) { v = r; m = Rmod[k] || 0; }
       else if (ehHistorico(k)) {   // históricos (baleias, liquidações): junta os dois lados sem repetir
@@ -2932,7 +2962,7 @@ $("bPainel").addEventListener("click", () => { cfg.lado = !cfg.lado; salvarPrefs
 $("bRel").addEventListener("click", () => {
   if (eExtra()) return avisar("O relatório é só para as criptomoedas. Volte para BTC, ETH, SOL, XRP ou QNT.");
   if (window.abrirRelatorio) return window.abrirRelatorio();
-  const sc = document.createElement("script"); sc.src = "relatorio.js?v=41"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
+  const sc = document.createElement("script"); sc.src = "relatorio.js?v=42"; sc.onload = () => window.abrirRelatorio(); document.head.append(sc);
 });
 $("bCheia").addEventListener("click", () => {
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
