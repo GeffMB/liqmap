@@ -1,5 +1,5 @@
 {
- "gerado": "2026-12-24T01:30:00.241Z",
+ "gerado": "2026-12-24T10:26:26.422Z",
  "metodo": "dia a dia com RelCore.alavEm; 'mov' = % dos dias com movimento de 10% (BTC) / 14% (ETH)+ para algum lado em 7 dias; 'casc' = % com liquidações dos 7 dias seguintes ≥ 2× a mediana do ano; 'queda1' = % em que a queda de 8%/11% veio antes da alta",
  "moedas": {
   "BTC": {
@@ -14,26 +14,26 @@
     "n": 1466,
     "mov": 25,
     "casc": 22.2,
-    "queda1": 46.3
+    "queda1": 46.2
    },
    "niveis": {
     "limpa": {
-     "n": 449,
+     "n": 451,
      "mov": 22,
-     "casc": 21.8,
+     "casc": 21.9,
      "queda1": 48.9
     },
     "normal": {
-     "n": 385,
-     "mov": 24.4,
+     "n": 382,
+     "mov": 24.6,
      "casc": 18.4,
      "queda1": 35.9
     },
     "carregada": {
-     "n": 478,
-     "mov": 25.3,
+     "n": 479,
+     "mov": 25.5,
      "casc": 20.9,
-     "queda1": 51
+     "queda1": 50.8
     },
     "perigosa": {
      "n": 154,
@@ -44,16 +44,16 @@
    },
    "antigo": {
     "normal": {
-     "n": 631,
+     "n": 630,
      "mov": 21.9,
-     "casc": 21.2,
+     "casc": 21.3,
      "queda1": 43.6
     },
     "elevada": {
-     "n": 465,
-     "mov": 24.7,
-     "casc": 19.8,
-     "queda1": 46.2
+     "n": 466,
+     "mov": 24.9,
+     "casc": 19.7,
+     "queda1": 46.1
     },
     "lotada": {
      "n": 370,
@@ -97,33 +97,33 @@
    "niveis": {
     "limpa": {
      "n": 385,
-     "mov": 19,
+     "mov": 19.2,
      "casc": 20,
-     "queda1": 54.9
+     "queda1": 54.6
     },
     "normal": {
      "n": 181,
-     "mov": 15.5,
+     "mov": 14.9,
      "casc": 5.5,
-     "queda1": 43.8
+     "queda1": 44.1
     },
     "carregada": {
      "n": 720,
      "mov": 26,
-     "casc": 21.8,
-     "queda1": 51.1
+     "casc": 21.9,
+     "queda1": 51.2
     },
     "perigosa": {
      "n": 180,
      "mov": 18.9,
-     "casc": 34.4,
-     "queda1": 28.6
+     "casc": 33.9,
+     "queda1": 28
     }
    },
    "antigo": {
     "normal": {
-     "n": 552,
-     "mov": 15,
+     "n": 551,
+     "mov": 15.1,
      "casc": 16.7,
      "queda1": 46.5
     },
@@ -134,8 +134,8 @@
      "queda1": 50.2
     },
     "lotada": {
-     "n": 435,
-     "mov": 24.4,
+     "n": 436,
+     "mov": 24.3,
      "casc": 25.7,
      "queda1": 47.1
     }
