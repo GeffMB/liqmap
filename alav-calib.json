@@ -1,5 +1,5 @@
 {
- "gerado": "2026-12-24T10:26:26.422Z",
+ "gerado": "2026-12-24T18:45:54.163Z",
  "metodo": "dia a dia com RelCore.alavEm; 'mov' = % dos dias com movimento de 10% (BTC) / 14% (ETH)+ para algum lado em 7 dias; 'casc' = % com liquidações dos 7 dias seguintes ≥ 2× a mediana do ano; 'queda1' = % em que a queda de 8%/11% veio antes da alta",
  "moedas": {
   "BTC": {
@@ -92,7 +92,7 @@
     "n": 1466,
     "mov": 22,
     "casc": 20.9,
-    "queda1": 48
+    "queda1": 47.9
    },
    "niveis": {
     "limpa": {
@@ -117,7 +117,7 @@
      "n": 180,
      "mov": 18.9,
      "casc": 33.9,
-     "queda1": 28
+     "queda1": 27.8
     }
    },
    "antigo": {
@@ -137,7 +137,7 @@
      "n": 436,
      "mov": 24.3,
      "casc": 25.7,
-     "queda1": 47.1
+     "queda1": 46.9
     }
    },
    "dir": {
