@@ -1,5 +1,5 @@
 {
- "gerado": "2026-12-25T01:22:15.023Z",
+ "gerado": "2026-12-25T10:37:26.851Z",
  "metodo": "dia a dia com RelCore.alavEm; 'mov' = % dos dias com movimento de 10% (BTC) / 14% (ETH)+ para algum lado em 7 dias; 'casc' = % com liquidações dos 7 dias seguintes ≥ 2× a mediana do ano; 'queda1' = % em que a queda de 8%/11% veio antes da alta",
  "moedas": {
   "BTC": {
@@ -7,57 +7,57 @@
     1.75,
     2.5
    ],
-   "liftPerigosa": 1.4,
+   "liftPerigosa": 1.3,
    "liftLotadaAntiga": 1.2,
    "melhorQueAntiga": true,
    "base": {
-    "n": 1467,
-    "mov": 25,
-    "casc": 22.2,
-    "queda1": 46.2
+    "n": 1466,
+    "mov": 25.1,
+    "casc": 22.7,
+    "queda1": 46.1
    },
    "niveis": {
     "limpa": {
-     "n": 451,
+     "n": 450,
      "mov": 22,
-     "casc": 21.9,
-     "queda1": 48.9
+     "casc": 22.3,
+     "queda1": 48.7
     },
     "normal": {
      "n": 382,
      "mov": 24.6,
-     "casc": 18.4,
+     "casc": 19.4,
      "queda1": 35.9
     },
     "carregada": {
      "n": 480,
-     "mov": 25.4,
+     "mov": 25.6,
      "casc": 20.8,
      "queda1": 50.6
     },
     "perigosa": {
      "n": 154,
      "mov": 33.8,
-     "casc": 37.3,
+     "casc": 37.5,
      "queda1": 50.5
     }
    },
    "antigo": {
     "normal": {
-     "n": 630,
+     "n": 629,
      "mov": 21.9,
-     "casc": 21.3,
-     "queda1": 43.6
+     "casc": 22,
+     "queda1": 43.4
     },
     "elevada": {
      "n": 466,
      "mov": 24.9,
-     "casc": 19.7,
+     "casc": 20.2,
      "queda1": 46.1
     },
     "lotada": {
      "n": 371,
-     "mov": 30.5,
+     "mov": 30.7,
      "casc": 27,
      "queda1": 50.2
     }
@@ -89,29 +89,29 @@
    "liftLotadaAntiga": 1.1,
    "melhorQueAntiga": false,
    "base": {
-    "n": 1467,
-    "mov": 21.9,
-    "casc": 20.9,
-    "queda1": 47.9
+    "n": 1466,
+    "mov": 22,
+    "casc": 21.4,
+    "queda1": 47.7
    },
    "niveis": {
     "limpa": {
      "n": 385,
      "mov": 19.2,
-     "casc": 20,
+     "casc": 21.3,
      "queda1": 54.6
     },
     "normal": {
      "n": 181,
      "mov": 14.9,
-     "casc": 5.5,
+     "casc": 6.1,
      "queda1": 44.1
     },
     "carregada": {
-     "n": 720,
+     "n": 719,
      "mov": 26,
-     "casc": 21.9,
-     "queda1": 51.2
+     "casc": 22.1,
+     "queda1": 50.9
     },
     "perigosa": {
      "n": 181,
@@ -122,22 +122,22 @@
    },
    "antigo": {
     "normal": {
-     "n": 551,
+     "n": 550,
      "mov": 15.1,
-     "casc": 16.7,
-     "queda1": 46.5
+     "casc": 17.5,
+     "queda1": 46.3
     },
     "elevada": {
      "n": 479,
      "mov": 27.8,
-     "casc": 21.3,
+     "casc": 21.9,
      "queda1": 50.2
     },
     "lotada": {
      "n": 437,
      "mov": 24.3,
      "casc": 25.6,
-     "queda1": 46.9
+     "queda1": 46.6
     }
    },
    "dir": {
@@ -148,10 +148,10 @@
      "queda1": 42.2
     },
     "fundingNeg": {
-     "n": 78,
-     "mov": 21.8,
-     "casc": 14.1,
-     "queda1": 21.6
+     "n": 77,
+     "mov": 22.1,
+     "casc": 13,
+     "queda1": 19.6
     }
    },
    "trocasMes": 5.6,
