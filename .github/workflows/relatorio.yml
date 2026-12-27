@@ -1,0 +1,42 @@
+name: Relatório público de hora em hora (BTC e ETH)
+
+on:
+  schedule:
+    - cron: "25 * * * *"   # reserva: quem chama na hora certa (minuto 5) é o Worker do Cloudflare
+  workflow_dispatch:
+    inputs:
+      forcar:
+        description: "Gerar mesmo se o último for recente"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: relatorio
+  cancel-in-progress: false
+
+jobs:
+  gerar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pedir os relatórios ao Worker
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          FORCAR: ${{ inputs.forcar }}
+        run: python relatorio_pub.py
+      - name: Salvar no repositório
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in relatorio-eth.txt relatorio-btc.txt relatorio-pub.json; do [ -f "$f" ] && git add "$f"; done
+          git diff --cached --quiet && exit 0
+          git commit -m "Atualiza relatório público"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          exit 1

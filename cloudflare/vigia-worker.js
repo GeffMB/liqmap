@@ -74,7 +74,7 @@ function textoChaves(v){
 // rodar). O Worker roda todo minuto sem falhar, então ele dispara os robôs no horário certo. Precisa do segredo
 // GH_ACTIONS_TOKEN (token do GitHub só com "Actions: leitura e escrita" no repositório liqmap).
 const REPO_GH = "GeffMB/liqmap";
-const ROBOS_GH = [["fluxos.yml", 120, 41], ["eventos.yml", 180, 23]];   // [arquivo, a cada N minutos, minuto de partida] (UTC)
+const ROBOS_GH = [["fluxos.yml", 120, 41], ["eventos.yml", 180, 23], ["relatorio.yml", 60, 5]];   // [arquivo, a cada N minutos, minuto de partida] (UTC)
 const ghCab = env => ({"Authorization": "Bearer " + env.GH_ACTIONS_TOKEN, "Accept": "application/vnd.github+json", "User-Agent": "liqmap-vigia", "Content-Type": "application/json"});
 async function dispararRobos(env, quando){
   if (!env.GH_ACTIONS_TOKEN) return [];
@@ -284,6 +284,26 @@ export default {
         if (!CZ) return new Response(JSON.stringify({erro: "sem Coinalyze"}), {status: 503, headers: cab});
         return new Response(JSON.stringify(await oiHistorico(m, +u.searchParams.get("desde") || 1577836800)), {headers: cab});
       } catch (e) { return new Response(JSON.stringify({erro: e.message}), {status: 500, headers: cab}); }
+    }
+    // relatório PÚBLICO de hora em hora (relatorio-eth.txt e relatorio-btc.txt), pedido pelo robô relatorio.yml do GitHub.
+    // Vai para a internet: textoRelatorio recebe dados vazios no lugar dos do Gist, então as linhas do gráfico, os alertas
+    // e as carteiras rastreadas não têm como entrar. O relatório anterior (6c) vem do robô e o do dono não é tocado.
+    if (u.pathname === "/relpub") {
+      const cab = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"}, resp = (o, st = 200) => new Response(JSON.stringify(o), {status: st, headers: cab});
+      if (req.method !== "POST") return resp({erro: "use POST"}, 405);
+      try {
+        const p = await req.json().catch(() => ({}));
+        ORC = {n: 1, max: 45, memo: new Map(), pulados: 0};   // mesmo limite de consultas do relatório do bot
+        const b = await base(env);
+        if (!TG || !p || p.k !== await chaveConferir(TG.token)) return resp({erro: "chave inválida"}, 403);
+        const m = String(p.m || "").toUpperCase();
+        if (m !== "BTC" && m !== "ETH") return resp({erro: "moeda?"}, 400);
+        await lerGuarda(env);
+        const r = await textoRelatorio(m, {}, b.bot, {publico: true, ant: p.ant && p.ant.t ? p.ant : null});
+        if (ORC) { ORC.livre = true; await salvarGuarda(env); }
+        return resp(r);
+      } catch (e) { return resp({erro: e.message}, 500); }
+      finally { ORC = null; }
     }
     if (u.pathname === "/tg" && req.method === "POST") {
       // mensagens do Telegram: confere o segredo, responde 200 na hora e processa em segundo plano
@@ -1047,7 +1067,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
         q("/open-interest-history", {interval: "1hour", from: agoraS - 31 * 86400, convert_to_usd: "false"}),
         pega(cz("/funding-rate", {symbols: bn.symbol})), pega(cz("/funding-rate-history", {symbols: mk.filter(x => x.q === "USDT").map(x => x.symbol).join(","), interval: "1hour", from: agoraS - 3 * 86400, to: agoraS})).then(r => r && r.filter(x => x.symbol === bn.symbol)),
         q("/long-short-ratio-history", {interval: "1hour", from: agoraS - 26 * 3600}),
-        pegaE(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"}))]);
+        pega(cz("/open-interest-history", {symbols: mk.map(x => x.symbol).join(","), interval: "5min", from: agoraS - 86400 - 900, to: agoraS, convert_to_usd: "true"}))]);
       const vc = h => h && h.length ? h.map(x => ({t: x.t * 1000, o: +x.o, h: +x.h, l: +x.l, c: +x.c, q: +x.v * +x.c, b: +x.bv * +x.c})) : null;
       dz = {mk, H1: vc(h0(o1)), H4: vc(h0(o4)), D1: vc(h0(od)), M: vc(h0(o5)), oi5: h0(oi5), oiH: h0(oiH), fAt: fAt && fAt[0] ? +fAt[0].value : null, fH: h0(fH), ls: h0(ls), oiA, M5: h0(o5)};
     }
@@ -1095,6 +1115,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
   const ds = linhasDe(dados || {}, m), hs = ds.filter(d => (d.tipo === "horizontal" || d.tipo === "raioH") && d.pts && d.pts[0]);
   // foto anterior (site ou bot) guardada no Gist, para a seção 6c
   let mapaRel = null, ant = null;
+  if (extra && extra.publico) { ant = extra.ant; if (ant && ant.s !== s) ant = null; }
   if (extra && extra.b && extra.b.g) { try { mapaRel = (await conteudo(extra.b.g, ARQ_REL)) || {}; ant = mapaRel[s] || null;
     if (ant && ((ant.s && ant.s !== s) || (ant.preco && preco && Math.abs(Math.log(preco / ant.preco)) >= Math.log(1.5)))) ant = null; } catch (e) {} }
   const [sf, fundo, ex] = await Promise.all([
@@ -1136,6 +1157,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
   if (mapaG && mapaG.velhoMin) texto = texto.replace("4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias)", `4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias — mapa de ${mapaG.velhoMin} min atrás: a Gate recusou o servidor agora)`);
   if (Date.now() < BN_BLOQ_ATE) texto = texto.replace("- Binance à vista: até", "- OKX à vista (a Binance bloqueou o servidor do bot agora): até").replace(/à vista na Binance\)/g, "à vista na Kraken, meses montados com as velas semanais)");
   if (mapaRel && snap.preco && extra && extra.env) { try { mapaRel[s] = snap; await gh(extra.env, "/gists/" + extra.b.gid, {method: "PATCH", body: {files: {[ARQ_REL]: {content: JSON.stringify(mapaRel)}}}}); } catch (e) { console.log("6c", e.message); } }
+  if (extra && extra.publico) return {texto, snap};
   return texto;
 }
 // perfil de volume: POC (preço com mais volume) e área de valor (70%)
