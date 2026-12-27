@@ -159,7 +159,18 @@ function fetchOrc(url, op){
     return p.then(r => r.clone()); }
   return p;
 }
+// Respostas que o robô do GitHub já buscou para o relatório público (a Binance à vista bloqueia o Cloudflare e o limite
+// de consultas não dá para tudo): valem só durante a montagem desse relatório. Chave = "GET url" ou "POST url corpo".
+let PRE = null;
+const PRE_OK = /^(GET https:\/\/data-api\.binance\.vision\/api\/v3\/|GET https:\/\/api\.gateio\.ws\/api\/v4\/futures\/usdt\/|POST https:\/\/api\.hyperliquid\.xyz\/info )/;
+const lerPre = pre => new Map(Object.entries(pre && typeof pre === "object" ? pre : {}).filter(([k, v]) => PRE_OK.test(k) && typeof v === "string"));
+function doPre(url, op){
+  if (url instanceof Request || (op && op.body && typeof op.body !== "string")) return null;
+  const v = PRE.get(((op && op.method) || "GET") + " " + url + (op && op.body ? " " + op.body : ""));
+  return v === undefined ? null : new Response(v, {headers: {"content-type": "application/json"}});
+}
 globalThis.fetch = (url, op) => {
+  const pronto = PRE && doPre(url, op); if (pronto) return Promise.resolve(pronto);
   if (!ORC) return fetchOriginal(url, op);
   const u = String(url instanceof Request ? url.url : url);
   if (u.startsWith("https://data-api.binance.vision/api/v3/")) return viaBinance(url, op, u);
@@ -299,11 +310,12 @@ export default {
         const m = String(p.m || "").toUpperCase();
         if (m !== "BTC" && m !== "ETH") return resp({erro: "moeda?"}, 400);
         await lerGuarda(env);
-        const r = await textoRelatorio(m, {}, b.bot, {publico: true, ant: p.ant && p.ant.t ? p.ant : null});
+        PRE = lerPre(p.pre);
+        const r = await textoRelatorio(m, {}, b.bot, {publico: true, preBn: p.preBn === true && PRE.size > 0, ant: p.ant && p.ant.t ? p.ant : null});
         if (ORC) { ORC.livre = true; await salvarGuarda(env); }
         return resp(r);
       } catch (e) { return resp({erro: e.message}, 500); }
-      finally { ORC = null; }
+      finally { ORC = null; PRE = null; }
     }
     if (u.pathname === "/tg" && req.method === "POST") {
       // mensagens do Telegram: confere o segredo, responde 200 na hora e processa em segundo plano
@@ -1083,7 +1095,8 @@ async function textoRelatorio(m, dados, bot, extra = null){
   const usarMapa = cfgS.relMapa !== false;
   // velas à vista: só para o fluxo spot × futuros (a tendência usa as velas dos futuros, como no site).
   // Com a Binance à vista bloqueando o servidor, a reserva (OKX/Kraken) não tem compra a mercado: nem busca.
-  const bnBloq = Date.now() < BN_BLOQ_ATE, temFut = !!(dz && dz.H1 && dz.H1.length > 24);
+  // preBn: as velas, o preço e o livro da Binance à vista vieram prontos do robô do GitHub, então o bloqueio não importa
+  const bnPronta = !!(extra && extra.preBn), bnBloq = !bnPronta && Date.now() < BN_BLOQ_ATE, temFut = !!(dz && dz.H1 && dz.H1.length > 24);
   const acumP = pega(jget(SITE + "acumulacao.json"));
   const alavP = pega(jget(SITE + "alavancagem.json"));
   const [w1, sh1, sd1, sh4, spotJ, btcJ, flx, dem, urpd, evJ, mapaG, bal] = await Promise.all([
@@ -1155,7 +1168,7 @@ async function textoRelatorio(m, dados, bot, extra = null){
   // diagnóstico: quantas consultas o relatório gastou do limite do Cloudflare (para saber se algo ficou de fora por isso)
   if (ORC) texto = texto.replace("Observação: estimativas", `Diagnóstico do bot: ${ORC.n} de ${ORC.max} consultas usadas` + (ORC.pulados ? `, ${ORC.pulados} puladas pelo limite do Cloudflare (partes "indisponível" podem ser por isso)` : ", nenhuma pulada pelo limite") + ".\n\nObservação: estimativas");
   if (mapaG && mapaG.velhoMin) texto = texto.replace("4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias)", `4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias — mapa de ${mapaG.velhoMin} min atrás: a Gate recusou o servidor agora)`);
-  if (Date.now() < BN_BLOQ_ATE) texto = texto.replace("- Binance à vista: até", "- OKX à vista (a Binance bloqueou o servidor do bot agora): até").replace(/à vista na Binance\)/g, "à vista na Kraken, meses montados com as velas semanais)");
+  if (!bnPronta && Date.now() < BN_BLOQ_ATE) texto = texto.replace("- Binance à vista: até", "- OKX à vista (a Binance bloqueou o servidor do bot agora): até").replace(/à vista na Binance\)/g, "à vista na Kraken, meses montados com as velas semanais)");
   if (mapaRel && snap.preco && extra && extra.env) { try { mapaRel[s] = snap; await gh(extra.env, "/gists/" + extra.b.gid, {method: "PATCH", body: {files: {[ARQ_REL]: {content: JSON.stringify(mapaRel)}}}}); } catch (e) { console.log("6c", e.message); } }
   if (extra && extra.publico) return {texto, snap};
   return texto;
