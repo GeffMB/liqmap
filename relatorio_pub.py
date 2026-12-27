@@ -22,7 +22,6 @@ from alavancagem import UA, WORKER, chave
 
 ARQ_ANT = "relatorio-pub.json"
 MOEDAS = ("ETH", "BTC")
-MIN_ENTRE = 40 * 60   # o Cloudflare chama na hora certa e o GitHub de reserva: a segunda chamada não refaz
 PESSOAL = re.compile(r"minhas linhas|zonas desenhadas|alerta ligado|0x[0-9a-f]{4,}|\b[0-9a-f]{40}\b|\d{8,}:[\w-]{30,}", re.I)
 SEM_CARTEIRAS = "- fora da versão pública"
 
@@ -122,8 +121,9 @@ def main():
             guard = json.load(f)
     except (OSError, ValueError):
         guard = {}
+    # um por hora do relógio: o Cloudflare chama no minuto 5 e o GitHub, de reserva, no 25 (só refaz se o do 5 falhou)
     forcar = os.environ.get("FORCAR") == "true"
-    faltam = [m for m in MOEDAS if forcar or time.time() - (guard.get(m) or {}).get("t", 0) / 1000 > MIN_ENTRE]
+    faltam = [m for m in MOEDAS if forcar or (guard.get(m) or {}).get("t", 0) // 3600000 != int(time.time()) // 3600]
     if not faltam:
         print("relatórios recentes: nada a fazer")
         return 0
