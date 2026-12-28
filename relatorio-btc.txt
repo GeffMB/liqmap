@@ -1,98 +1,98 @@
-RELATÓRIO LIQMAP — BTC (BTCUSDT, Binance Futuros perpétuo) — 27/12/2026, 21:07 (horário de Brasília)
+RELATÓRIO LIQMAP — BTC (BTCUSDT, Binance Futuros perpétuo) — 27/12/2026, 22:07 (horário de Brasília)
 Gerado automaticamente de hora em hora pelo LiqMap com dados públicos (Binance, Coinalyze, CoinMetrics, alternative.me, Farside, DefiLlama, Hyperliquid). Use como dados de mercado no lugar de prints.
 Neste relatório: velas, tendência, níveis, fluxo, open interest e funding dos futuros da Binance pela Coinalyze; top traders e basis exatos da Binance só no relatório do site (a Binance bloqueia o servidor do bot).
 
 1) PREÇO
-- Futuro: 49.085,0 | Spot: 49.110,9 | basis (futuro vs índice): −0,053%
-- Variação: 1h −0,94% · 4h −2,17% · 24h −0,49% · 7 dias +5,7% · 30 dias −18,0%
+- Futuro: 49.315,8 | Spot: 49.339,4 | basis (futuro vs índice): −0,048%
+- Variação: 1h +0,13% · 4h −0,85% · 24h +0,20% · 7 dias +6,2% · 30 dias −17,7%
 - Máxima / mínima 24h: 50.469,1 / 48.888,0 · máxima / mínima 30 dias: 61.479,0 / 40.797,1
 
 2) TENDÊNCIA E MOMENTO (médias, IFR e MACD por tempo gráfico; MACD 12/26/9)
-- 1 hora: MME 9 49.565,8 (preço abaixo) | MME 21 49.617,6 (preço abaixo) | MMS 200 47.679,6 (preço acima) | IFR 14 37,3 | MACD 5,62 / sinal 99,57 / hist. -93,95 (caindo, acima de zero)
-- 4 horas: MME 9 49.499,0 (preço abaixo) | MME 21 49.161,3 (preço abaixo) | MMS 200 50.401,5 (preço abaixo) | IFR 14 51,6 | MACD 489,84 / sinal 622,40 / hist. -132,56 (caindo, acima de zero)
-- Diário: MME 9 48.411,8 (preço acima) | MME 21 48.934,5 (preço acima) | MMS 200 68.275,0 (preço abaixo) | IFR 14 47,0 | MACD -1.563,26 / sinal -2.664,33 / hist. 1.101,07 (caindo, abaixo de zero)
-- Semanal (spot): MME 9 55.425,6 (preço abaixo) | MME 21 63.473,6 (preço abaixo) | MMS 200 68.976,5 (preço abaixo) | IFR 14 31,2 | MACD -7.015,93 / sinal -4.023,73 / hist. -2.992,20 (subindo, abaixo de zero)
-- Média de 200 semanas: 68.976,5 → preço −28,8% em relação a ela
-- Média de 350 semanas: 52.557,6 → preço −6,6% em relação a ela (média de ciclo bem longa; historicamente perto dos fundos mais profundos)
+- 1 hora: MME 9 49.532,4 (preço abaixo) | MME 21 49.598,7 (preço abaixo) | MMS 200 47.692,6 (preço acima) | IFR 14 42,9 | MACD -11,68 / sinal 78,64 / hist. -90,33 (caindo, abaixo de zero)
+- 4 horas: MME 9 49.545,2 (preço abaixo) | MME 21 49.182,3 (preço acima) | MMS 200 50.402,6 (preço abaixo) | IFR 14 53,8 | MACD 508,25 / sinal 626,08 / hist. -117,83 (caindo, acima de zero)
+- Diário: MME 9 48.458,0 (preço acima) | MME 21 48.955,5 (preço acima) | MMS 200 68.276,1 (preço abaixo) | IFR 14 47,7 | MACD -1.544,85 / sinal -2.660,65 / hist. 1.115,80 (caindo, abaixo de zero)
+- Semanal (spot): MME 9 55.469,9 (preço abaixo) | MME 21 63.493,7 (preço abaixo) | MMS 200 68.977,6 (preço abaixo) | IFR 14 31,4 | MACD -6.998,29 / sinal -4.020,21 / hist. -2.978,08 (subindo, abaixo de zero)
+- Média de 200 semanas: 68.977,6 → preço −28,5% em relação a ela
+- Média de 350 semanas: 52.558,3 → preço −6,2% em relação a ela (média de ciclo bem longa; historicamente perto dos fundos mais profundos)
 
 3) NÍVEIS IMPORTANTES
-- URPD do Bitcoin (26/12/2026, preço de custo das moedas): 48,4% da oferta em lucro com BTC a $49.085
-  Maiores concentrações de custo ABAIXO (suportes): $46.000–48.000 (1.352.168 BTC, −4,2%); $44.000–46.000 (1.327.849 BTC, −8,3%); $42.000–44.000 (378.707 BTC, −12,4%)
-  Maiores concentrações de custo ACIMA (resistências: quem está no prejuízo tende a vender no zero a zero): $60.000–62.000 (342.033 BTC, +24,3%); $58.000–60.000 (259.178 BTC, +20,2%); $50.000–52.000 (187.048 BTC, +3,9%)
+- URPD do Bitcoin (26/12/2026, preço de custo das moedas): 48,8% da oferta em lucro com BTC a $49.316
+  Maiores concentrações de custo ABAIXO (suportes): $46.000–48.000 (1.352.168 BTC, −4,7%); $44.000–46.000 (1.327.849 BTC, −8,8%); $42.000–44.000 (378.707 BTC, −12,8%)
+  Maiores concentrações de custo ACIMA (resistências: quem está no prejuízo tende a vender no zero a zero): $60.000–62.000 (342.033 BTC, +23,7%); $58.000–60.000 (259.178 BTC, +19,6%); $50.000–52.000 (187.048 BTC, +3,4%)
 - Perfil de volume (30 dias, 1h): POC 46.915,5 | topo da área de valor (VAH) 50.965,7 | fundo (VAL) 43.037,6 — preço dentro da área de valor
-- POCs nus (ainda não tocados, costumam atrair o preço): dia 24/12 em 48.453,2 (−1,3%); dia 27/12 em 49.830,1 (+1,5%); dia 04/12 em 51.359,1 (+4,6%); dia 22/12 em 45.417,6 (−7,5%); semana 30/11 em 59.497,0 (+21,2%); dia 02/12 em 59.621,9 (+21,5%); semana 09/11 em 73.702,4 (+50,2%); semana 02/11 em 75.918,6 (+54,7%)
+- POCs nus (ainda não tocados, costumam atrair o preço): dia 27/12 em 49.830,1 (+1,0%); dia 24/12 em 48.453,2 (−1,7%); dia 04/12 em 51.359,1 (+4,1%); dia 22/12 em 45.417,6 (−7,9%); semana 30/11 em 59.497,0 (+20,6%); dia 02/12 em 59.621,9 (+20,9%); semana 09/11 em 73.702,4 (+49,4%); semana 02/11 em 75.918,6 (+53,9%)
 
 4) MAPA DE LIQUIDAÇÕES (estimativa: modelo do LiqMap com open interest e velas da Gate, 30 dias)
-- Maiores zonas ACIMA do preço (liquidam SHORTS se o preço subir): 51.439,0 (+4,8%) força 100%
-- Maiores zonas ABAIXO do preço (liquidam LONGS se o preço cair): 47.836,5 (−2,6%) força 23%; 42.552,8 (−13,3%) força 97%
-- Até ±5% do preço: 54% da liquidez acima × 46% abaixo → equilibrado
+- Maiores zonas ACIMA do preço (liquidam SHORTS se o preço subir): 49.517,7 (+0,4%) força 0%; 49.998,0 (+1,4%) força 0%; 51.439,0 (+4,3%) força 100%
+- Maiores zonas ABAIXO do preço (liquidam LONGS se o preço cair): 47.836,5 (−3,0%) força 23%; 42.552,8 (−13,7%) força 95%
+- Até ±5% do preço: 62% da liquidez acima × 38% abaixo → mais combustível para alta (short squeeze)
 
 5) FLUXO DE AGRESSÃO (Binance, futuros e à vista: compra a mercado − venda a mercado)
-- Saldo: 1h −$1,7 mi · 4h −$76,0 mi · 24h +$47,3 mi · 7 dias +$461,6 mi
-- Compra ÷ venda a mercado 24h: 1,012 (compradores mais agressivos)
+- Saldo: 1h +$45,7 mi · 4h +$24,5 mi · 24h +$124,1 mi · 7 dias +$530,6 mi
+- Compra ÷ venda a mercado 24h: 1,030 (compradores mais agressivos)
 - Spot × futuros (saldo comprador − vendedor a mercado na Binance):
-  1h: futuros −$1,7 mi · spot −$1,9 mi → saída alinhada (os dois vendendo)
-  4h: futuros −$76,0 mi · spot −$30,4 mi → saída alinhada (os dois vendendo)
-  24h: futuros +$47,3 mi · spot −$16,9 mi → FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)
-  7 dias: futuros +$461,6 mi · spot −$38,8 mi → FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)
-  30 dias: futuros −$3,05 bi · spot −$152,0 mi → futuros vendendo, à vista praticamente parado
-  ⚠️ DIVERGÊNCIA em 24h, 7 dias: os futuros COMPRAM (+$461,6 mi em 7 dias) enquanto o mercado à vista vende (−$38,8 mi). Sinal de CUIDADO: alta sustentada só por alavancagem, sem compra real.
+  1h: futuros +$45,7 mi · spot +$1,8 mi → futuros comprando, à vista praticamente parado
+  4h: futuros +$24,5 mi · spot −$30,6 mi → FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)
+  24h: futuros +$124,1 mi · spot −$21,1 mi → FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)
+  7 dias: futuros +$530,6 mi · spot −$49,9 mi → FUTUROS PUXANDO (futuros compram, à vista vende → alta frágil, só alavancagem)
+  30 dias: futuros −$2,97 bi · spot −$156,4 mi → saída alinhada (os dois vendendo)
+  ⚠️ DIVERGÊNCIA em 24h, 7 dias: os futuros COMPRAM (+$530,6 mi em 7 dias) enquanto o mercado à vista vende (−$49,9 mi). Sinal de CUIDADO: alta sustentada só por alavancagem, sem compra real.
   Maior venda em 4h nas últimas 24h × maior dos 30 dias: futuros −$147,4 mi (16% da maior, −$910,2 mi em 03/12) · à vista −$26,5 mi (15% da maior, −$176,8 mi em 04/12) → vendas dentro do normal dos últimos 30 dias.
 
 6) DERIVATIVOS (Binance)
-- Funding atual: -0,0014% por 8h · média 3 dias 0,0053% (neutro ≈ 0,0100%; negativo = vendidos pagando)
-- Open interest: $5,77 bi (117.652 BTC) · variação 24h em moedas +0,69%
-- Long/short de contas: 1,37 (58% das contas compradas) · top traders: indisponível no bot (a Binance bloqueia o servidor)
-- Baleias × varejo (Gate + OKX, ponderado pelo open interest): baleias 52% compradas · varejo 55% → delta −3,4 p.p. (varejo mais comprado que as baleias)
-  Por corretora: Gate −0,7 p.p. · OKX −9,8 p.p.
-- Baleias da Hyperliquid (40 maiores carteiras, acima de US$ 1 mi, às 19h42): compradas $0 (0) · vendidas $90,4 mi (5) → líquido −$90,4 mi (baleias vendidas)
+- Funding atual: 0,0028% por 8h · média 3 dias 0,0053% (neutro ≈ 0,0100%; negativo = vendidos pagando)
+- Open interest: $5,80 bi (117.566 BTC) · variação 24h em moedas +0,55%
+- Long/short de contas: 1,40 (58% das contas compradas) · top traders: indisponível no bot (a Binance bloqueia o servidor)
+- Baleias × varejo (Gate + OKX, ponderado pelo open interest): baleias 50% compradas · varejo 56% → delta −5,3 p.p. (varejo mais comprado que as baleias)
+  Por corretora: Gate −3,0 p.p. · OKX −10,8 p.p.
+- Baleias da Hyperliquid (40 maiores carteiras, acima de US$ 1 mi, às 21h17): compradas $244 mil (1) · vendidas $92,3 mi (4) → líquido −$92,1 mi (baleias vendidas)
 
 6b) FUTUROS POR PERÍODO (Binance; status = preço × open interest; agressão = % do volume comprado a mercado)
-- 5m: preço −0,11% · open interest 0,00% (+$0) · agressão 38,8% compradora · volume $15,7 mi → Queda sem alavancagem (spot puxando)
-- 15m: preço −0,31% · open interest −0,06% (−$3,3 mi) · agressão 51,7% compradora · volume $95,0 mi → Longs saindo
-- 30m: preço −0,21% · open interest −0,14% (−$7,9 mi) · agressão 52,7% compradora · volume $245,6 mi → Longs saindo
-- 1h: preço −0,36% · open interest −0,84% (−$48,8 mi) · agressão 50,1% compradora · volume $765,8 mi → Longs saindo
-- 4h: preço −1,96% · open interest −1,60% (−$94,1 mi) · agressão 47,2% compradora · volume $2,39 bi → Longs saindo
-- 12h: preço −1,73% · open interest −1,11% (−$65,1 mi) · agressão 49,0% compradora · volume $5,36 bi → Longs saindo
-- 24h: preço −0,50% · open interest +0,87% (+$49,8 mi) · agressão 50,3% compradora · volume $8,35 bi → Posições acumulando
+- 5m: preço +0,14% · open interest 0,00% (+$0) · agressão 73,9% compradora · volume $72,9 mi → Alta sem alavancagem (spot puxando)
+- 15m: preço +0,39% · open interest −0,05% (−$2,9 mi) · agressão 70,0% compradora · volume $134,2 mi → Shorts fechando
+- 30m: preço +0,41% · open interest −0,02% (−$1,1 mi) · agressão 65,8% compradora · volume $180,3 mi → Alta sem alavancagem (spot puxando)
+- 1h: preço +0,35% · open interest −0,04% (−$2,4 mi) · agressão 60,5% compradora · volume $366,3 mi → Alta sem alavancagem (spot puxando)
+- 4h: preço −0,93% · open interest −1,09% (−$63,8 mi) · agressão 50,1% compradora · volume $2,26 bi → Longs saindo
+- 12h: preço −1,01% · open interest −1,76% (−$104,0 mi) · agressão 50,4% compradora · volume $5,36 bi → Longs saindo
+- 24h: preço +0,26% · open interest +0,52% (+$30,1 mi) · agressão 50,8% compradora · volume $8,54 bi → Posições acumulando
 - Alavancagem (somada: Binance, Bybit, OKX, leitura de agora): CARREGADA — nota 2,0 de 5 → acima do normal, mas sem os sinais de excesso juntos (sozinha, no histórico quase não muda a chance de movimento forte)
   Tamanho: 1,17% da oferta de BTC em contratos abertos · acima de 94% dos últimos 90 dias
-  Última limpeza: open interest −8,9% até 14/12 · desde então +6,1% em 14 dias (repôs 58% do que saiu) → reposta em parte
-  7 dias: open interest −0,2% com preço +9,0% → sem mudança relevante
+  Última limpeza: open interest −8,9% até 14/12 · desde então +6,0% em 14 dias (repôs 57% do que saiu) → reposta em parte
+  7 dias: open interest −0,2% com preço +9,5% → sem mudança relevante
   Qualidade: funding mediano das corretoras 0,0015% por 8h → neutro: boa parte do open interest pode ser proteção (hedge) e arbitragem de fundos, que não vira cascata
   Hyperliquid (DEX, fora da soma): open interest +0,2% em 22h
-  Lotada de quem? EQUILIBRADO (0 sinais de longs × 0 de shorts em 3: funding neutro, contas neutro, baleias × varejo neutro) → sem lado claramente apertado
+  Lotada de quem? EQUILIBRADO (1 sinais de longs × 0 de shorts em 3: funding neutro, contas neutro, baleias × varejo long) → sem lado claramente apertado
   Histórico (desde 2022-12, dia a dia): com nível carregada (482 dias), o BTC andou 10%+ para algum lado em 7 dias em 26% das vezes (média 25%) e teve cascata de liquidações (2× o normal) em 21% (média 23%)
   Só Binance, 30 dias (leitura antiga): open interest acima de 93% das leituras → LOTADA
   Mesma conta em dólar: open interest acima de 80% das leituras dos últimos 30 dias → elevada (em moedas: 93% → LOTADA) → as duas leituras concordam
-  Open interest em dólar: $5,77 bi · −8,5% do pico de 30 dias ($6,31 bi em 30/11) · +19,4% da mínima de 30 dias ($4,84 bi em 15/12) → ainda acima da limpeza do fundo do período
+  Open interest em dólar: $5,80 bi · −8,2% do pico de 30 dias ($6,31 bi em 30/11) · +19,9% da mínima de 30 dias ($4,84 bi em 15/12) → ainda acima da limpeza do fundo do período
 - Top traders comprados (por tamanho de posição): indisponível no bot · contas compradas: 58%
 - Open interest por corretora (em BTC; + = posições abrindo · − = fechando ou liquidadas):
-  Binance: 30m −0,15% · 1h −0,76% · 4h −1,42% · 12h −0,95% · 24h +0,74%
-  Bybit: 30m −0,09% · 1h −0,75% · 4h −3,39% · 12h −3,44% · 24h −2,68%
-  OKX: 30m −0,04% · 1h −0,39% · 4h −3,74% · 12h −3,95% · 24h −1,26%
-  Hyperliquid: 30m −0,15% · 1h −0,15% (só até 1h)
-  Soma: 30m −0,12% · 1h −0,71% · 4h −2,34% · 12h −2,14% · 24h −0,58%
-  ⚠️ Binance na direção oposta às outras (24h: Binance +0,7% × outras −2,2%) → movimento concentrado numa corretora; o status da Binance acima vale menos para o mercado todo.
+  Binance: 30m −0,01% · 1h −0,07% · 4h −0,96% · 12h −1,62% · 24h +0,50%
+  Bybit: 30m −0,15% · 1h −0,09% · 4h −2,71% · 12h −3,58% · 24h −2,88%
+  OKX: 30m +0,05% · 1h +0,21% · 4h −2,92% · 12h −3,70% · 24h −1,01%
+  Hyperliquid: 30m +0,36% · 1h +0,14% (só até 1h)
+  Soma: 30m −0,04% · 1h −0,03% · 4h −1,77% · 12h −2,51% · 24h −0,73%
+  ⚠️ Binance na direção oposta às outras (24h: Binance +0,5% × outras −2,3%) → movimento concentrado numa corretora; o status da Binance acima vale menos para o mercado todo.
 
-6c) O QUE MUDOU DESDE O ÚLTIMO RELATÓRIO (27/12, 20:47, bot → agora)
-- Preço: 49.145,4 → 49.085,0 (−0,12%)
-- Alavancagem somada: carregada (nota 2,2) → carregada (nota 2,0)
-- Alavancagem (percentil 30 dias): 97% → 93% (−3 p.p.)
+6c) O QUE MUDOU DESDE O ÚLTIMO RELATÓRIO (27/12, 21:07, bot → agora)
+- Preço: 49.085,0 → 49.315,8 (+0,47%)
+- Alavancagem somada: carregada (nota 2,0) → carregada (nota 2,0)
+- Alavancagem (percentil 30 dias): 93% → 93% (+0 p.p.)
 - Alavancagem em dólar (percentil 30 dias): 80% → 80% (+0 p.p.)
-- Funding: −0,0014% → −0,0014% (estável)
-- Contas compradas: 57% → 58%
-- Open interest (Binance): $5,79 bi → $5,77 bi (−0,3%)
-- Status 1h: Longs saindo → Longs saindo
+- Funding: −0,0014% → +0,0028% (virou positivo: comprados pagando)
+- Contas compradas: 58% → 58%
+- Open interest (Binance): $5,77 bi → $5,80 bi (+0,4%)
+- Status 1h: Longs saindo → Alta sem alavancagem (spot puxando)
 
 7) FLUXO DE DINHEIRO (dinheiro de verdade, fora os futuros: ETFs, stablecoins e corretoras)
 - ETFs de BTC (EUA): último pregão (24/12) +$281,7 mi · 5 pregões +$20,2 mi (3 de 5 dias positivos) · 21 pregões −$2,96 bi · maior movimento no último pregão: FBTC +$140,8 mi
   5 pregões por fundo: maior comprador IBIT +$119,3 mi · maior vendedor TBIT −$62,6 mi → o total quase zerado esconde fundos em direções opostas
 - ETFs de ETH (EUA): último pregão (24/12) +$36,4 mi · 5 pregões +$59,8 mi (3 de 5 dias positivos) · 21 pregões −$459,8 mi · maior movimento no último pregão: ETH +$36,4 mi
   5 pregões por fundo: maior comprador ETH +$42,6 mi · maior vendedor nenhum
-- Stablecoins (oferta total $281,53 bi): 24h +$140,2 mi · 7 dias +$127,0 mi (+0,05%) · 30 dias −$1,28 bi (−0,5%)
-- Corretoras (12 maiores), 7 dias: BTC +2.328 BTC (+$116,3 mi) · ETH −213.075 ETH (−$338,3 mi) · todas as moedas −$156,2 mi · stablecoins −$336,5 mi
-- Corretoras (12 maiores), 24h: BTC −1.747 BTC (−$86,9 mi) · ETH −130.187 ETH (−$206,8 mi) · todas as moedas −$331,0 mi · stablecoins +$8,6 mi
+- Stablecoins (oferta total $281,53 bi): 24h +$142,4 mi · 7 dias +$129,1 mi (+0,05%) · 30 dias −$1,28 bi (−0,5%)
+- Corretoras (12 maiores), 7 dias: BTC +2.289 BTC (+$113,2 mi) · ETH −211.273 ETH (−$335,7 mi) · todas as moedas −$155,0 mi · stablecoins −$334,5 mi
+- Corretoras (12 maiores), 24h: BTC −1.786 BTC (−$88,9 mi) · ETH −128.385 ETH (−$204,0 mi) · todas as moedas −$328,6 mi · stablecoins +$10,7 mi
   Leitura: moeda ENTRANDO na corretora = mais oferta para venda; SAINDO = gente guardando. Stablecoin entrando = dinheiro para comprar.
 - Demanda aparente do Bitcoin (26/12/2026): 30 dias +1.111.138 BTC (positiva desde 12/12/2026) · 1 ano −698.362 BTC (há 30 dias −1.903.769 BTC; média de 90 dias −784.103 BTC; faixa de 1 ano −1.943.892 BTC a +800.630 BTC)
   Leitura: 1 ano negativo mas 30 dias já positivo: demanda voltando — historicamente aparece perto de fundos; 1 ano acima da média de 90 dias (melhorando).
@@ -103,59 +103,59 @@ Neste relatório: velas, tendência, níveis, fluxo, open interest e funding dos
   Para confirmar a virada, falta: alavancagem limpa; funding neutro ou negativo; moedas saindo das corretoras.
   Histórico (teste desde 02/2018): em 135 dias com essa leitura, o BTC estava mais alto 90 dias depois em 63% das vezes (mediana +15,7%; pior −33,5%).
 Zona (está barato?):
-- ✅ MVRV abaixo de 1 (peso 2): ~0,99 agora (estimado com o preço atual · preço realizado ≈ $49.435 · último dado da CoinMetrics 1,00 em 26/12/2026)
-- ✅ Preço perto da média de 200 semanas (peso 2): −28,8% da média (média 200 sem. 68.976 · preço 49.085)
-- ✅ IFR semanal sobrevendido: semanal 31,2 (IFR 14 · diário 47,0)
+- ✅ MVRV abaixo de 1 (peso 2): ~1,00 agora (estimado com o preço atual · preço realizado ≈ $49.435 · último dado da CoinMetrics 1,00 em 26/12/2026)
+- ✅ Preço perto da média de 200 semanas (peso 2): −28,5% da média (média 200 sem. 68.978 · preço 49.316)
+- ✅ IFR semanal sobrevendido: semanal 31,4 (IFR 14 · diário 47,7)
 - ✅ Medo extremo: 14 / 100 (7 dias) (hoje 16 · índice de cripto em geral)
 - ✅ Capitulação dos mineradores (Hash Ribbons) (peso 2): mineradores em capitulação há 32 dias (hashrate do BTC, média 30 dias 933 EH/s · 60 dias 967 EH/s (−3,5%) · mempool.space)
-- ✅ Prejuízo realizado (STH-SOPR): 0,971 (7 dias) (último 0,995 em 20/12/2026 · BGeometrics)
+- ✅ Prejuízo realizado (STH-SOPR): 0,968 (7 dias) (último 0,968 em 21/12/2026 · BGeometrics)
 Gatilho (a virada começou?):
 - ✅ Demanda aparente de 30 dias virando: +1.111.138 BTC em 30 dias (há 7 dias +306.519 BTC (subindo) · 26/12/2026)
 - ⚠️ Acumulação das grandes carteiras acima da média: −86.525 BTC em 30 dias (média de 30 dias −153.472 BTC · 26/12/2026 · ⚠️ possível reorganização de custódia)
-- ⚠️ À vista liderando os futuros: à vista +$23,1 mi em 7 dias (futuros +$603,0 mi · 24h: à vista −$1,9 mi × futuros −$1,7 mi · Binance)
-- ✖ Alavancagem limpa (peso 3): −0,6% do pico (open interest vs. o maior de 30 dias (Binance, pela Coinalyze) · contas compradas 58%)
+- ⚠️ À vista liderando os futuros: à vista +$18,7 mi em 7 dias (futuros +$685,1 mi · 24h: à vista −$6,3 mi × futuros +$80,4 mi · Binance)
+- ✖ Alavancagem limpa (peso 3): −0,7% do pico (open interest vs. o maior de 30 dias (Binance, pela Coinalyze) · contas compradas 58%)
 - ✖ Funding neutro ou negativo: 0,0053% (média de 3 dias, por 8h (Binance, pela Coinalyze))
 - ✅ ETFs comprando por vários pregões: +$20.2M em 5 pregões (3 de 5 dias de entrada · último (24/12): +$281.7M)
-- ✖ MACD diário virando para cima: hist. +1.101,07 (linha MACD abaixo de zero · histograma caindo)
-- ⚠️ Moedas saindo das corretoras: +$116.3M em 7 dias (12 corretoras, só BTC · 24h: −$86.9M)
+- ✖ MACD diário virando para cima: hist. +1.115,80 (linha MACD abaixo de zero · histograma caindo)
+- ⚠️ Moedas saindo das corretoras: +$113.2M em 7 dias (12 corretoras, só BTC · 24h: −$88.9M)
 Contexto (fora da nota):
 - ⚠️ Stablecoins crescendo: +0,05% em 7 dias (oferta total $281.53B)
 
 9) AGENDA (EUA, horário de Brasília)
 Alto impacto, próximos 10 dias:
 - 30/12, 16:00: Ata do FOMC
-Antes do próximo evento de alto impacto (30/12, 16:00, Ata do FOMC): preço variou −0,5% em 3 dias e +6,8% em 7 dias → preço quase parado antes do evento: a reação tende a acontecer no próprio evento.
+Antes do próximo evento de alto impacto (30/12, 16:00, Ata do FOMC): preço variou −0,4% em 3 dias e +7,1% em 7 dias → preço quase parado antes do evento: a reação tende a acontecer no próprio evento.
 Médio impacto, próximos 10 dias:
 - 04/01, 12:00: PMI industrial ISM
 - 06/01, 12:00: PMI de serviços ISM
 Próxima decisão de juros do Fed (FOMC): 27/01, 16:00 (em 31 dias)
 
 10) CONFERÊNCIA COM SEGUNDA FONTE (outras corretoras; diminui a margem de erro)
-- ✅ Preço: Binance 49.085,0 · Kraken spot 49.080,9 (−0,01%) · Hyperliquid 49.090,0 (+0,01%)
-- ✅ Funding (média 3 dias, por 8h): Binance 0,0053% · fontes: Hyperliquid 0,0100% · Gate -0,0004% · Bybit 0,0018% · OKX 0,0014% · Binance 0,0053% → mediana 0,0018%
-- ⚠️ Open interest 24h (em dólar): Binance +0,42% (em BTC: +0,69%) · somado das corretoras −1,17% ($11,57 bi; Binance +0,2% · Bybit −3,3% · OKX −2,0%)
-- ℹ️ Liquidações reais (Binance, Bybit, OKX): 1h $2,9 mi (91% longs) · 4h $11,6 mi (90% longs) · 24h $34,3 mi (48% longs)
-  2ª fonte (modelo do LiqMap com dados da Gate): acima 51.439,0 (+4,8%, força 100%) | abaixo 47.836,5 (−2,6%, força 23%); 42.552,8 (−13,3%, força 97%)
-- RESULTADO: 2 ✅ conferem · 1 ⚠️ diferem um pouco · 0 ❌ divergem → trate os itens ⚠️/❌ com mais cautela na análise.
+- ✅ Preço: Binance 49.315,8 · Kraken spot 49.302,6 (−0,03%) · Hyperliquid 49.318,4 (+0,01%)
+- ✅ Funding (média 3 dias, por 8h): Binance 0,0053% · fontes: Hyperliquid 0,0100% · Gate -0,0004% · Bybit 0,0017% · OKX 0,0014% · Binance 0,0053% → mediana 0,0017%
+- ✅ Open interest 24h (em dólar): Binance +0,66% (em BTC: +0,55%) · somado das corretoras −0,52% ($11,62 bi; Binance +0,7% · Bybit −2,6% · OKX −0,8%)
+- ℹ️ Liquidações reais (Binance, Bybit, OKX): 1h $826 mil (11% longs) · 4h $10,3 mi (83% longs) · 24h $34,7 mi (48% longs)
+  2ª fonte (modelo do LiqMap com dados da Gate): acima 49.517,7 (+0,4%, força 0%); 49.998,0 (+1,4%, força 0%); 51.439,0 (+4,3%, força 100%) | abaixo 47.836,5 (−3,0%, força 23%); 42.552,8 (−13,7%, força 95%)
+- RESULTADO: 3 ✅ conferem · 0 ⚠️ diferem um pouco · 0 ❌ divergem → dados consistentes entre as fontes.
   Fontes da conferência: Coinalyze: Binance USDT, Bybit USDT, OKX USDT, Binance USD; Gate; Hyperliquid; Kraken.
 
 11) LIVRO DE OFERTAS (paredes de compra e venda perto do preço)
-- Binance à vista: até ±1%: compra $34,9 mi × venda $11,4 mi · até ±2%: compra $44,6 mi × venda $14,4 mi · até ±5%: compra $49,0 mi × venda $19,2 mi
-  Até ±5%: 72% do livro é de compra → mais ordens esperando para comprar (suporte no livro)
-  Maiores paredes de COMPRA (até −5%): 48.706,4 (−0,8%) $13,8 mi; 48.777,9 (−0,7%) $10,5 mi; 49.051,0 (−0,1%) $6,8 mi
-  Maiores paredes de VENDA (até +5%): 49.175,9 (+0,1%) $5,0 mi; 49.288,1 (+0,4%) $3,9 mi; 50.499,9 (+2,8%) $2,2 mi
+- Binance à vista: até ±1%: compra $14,2 mi × venda $11,9 mi · até ±2%: compra $44,1 mi × venda $17,7 mi · até ±5%: compra $48,9 mi × venda $21,7 mi
+  Até ±5%: 69% do livro é de compra → mais ordens esperando para comprar (suporte no livro)
+  Maiores paredes de COMPRA (até −5%): 48.761,5 (−1,2%) $18,3 mi; 49.275,7 (−0,1%) $8,2 mi; 48.665,5 (−1,4%) $6,4 mi
+  Maiores paredes de VENDA (até +5%): 49.397,0 (+0,1%) $6,4 mi; 49.503,8 (+0,3%) $3,5 mi; 50.187,8 (+1,7%) $3,3 mi
   Obs.: paredes podem ser retiradas a qualquer momento (spoofing); valem mais quando seguram o preço mais de uma vez.
 
 12) ORDENS GRANDES NA HYPERLIQUID (livro agregado, até ±5%)
-- Total até ±5%: compra $211,3 mi × venda $184,7 mi
-  Maiores níveis de COMPRA: 48.900,0 (−0,3%) $31,7 mi em 288 ordens; 48.800,0 (−0,5%) $24,6 mi em 390 ordens; 49.000,0 (−0,1%) $24,3 mi em 756 ordens
-  Maiores níveis de VENDA: 49.200,0 (+0,3%) $31,1 mi em 523 ordens; 49.500,0 (+0,9%) $25,5 mi em 256 ordens; 49.400,0 (+0,7%) $21,3 mi em 237 ordens
+- Total até ±5%: compra $212,8 mi × venda $191,7 mi
+  Maiores níveis de COMPRA: 49.200,0 (−0,3%) $33,5 mi em 494 ordens; 49.100,0 (−0,5%) $30,4 mi em 228 ordens; 49.000,0 (−0,7%) $19,2 mi em 222 ordens
+  Maiores níveis de VENDA: 49.600,0 (+0,5%) $28,4 mi em 299 ordens; 49.500,0 (+0,3%) $27,1 mi em 331 ordens; 49.800,0 (+0,9%) $21,0 mi em 328 ordens
 
 13) CARTEIRAS RASTREADAS
 - fora da versão pública
 
 14) RETORNOS HISTÓRICOS (sazonalidade, BTC à vista na Binance)
-- Dezembro até agora: −17,6% · histórico de dezembro: média +6,3% · mediana −3,0% · positivo em 3 de 9 anos
+- Dezembro até agora: −17,2% · histórico de dezembro: média +6,3% · mediana −3,0% · positivo em 3 de 9 anos
 - Próximo mês, janeiro: média +3,9% · mediana +0,7% · positivo em 5 de 9 anos
   Obs.: poucos anos de histórico; sazonalidade é tendência, não regra.
 
