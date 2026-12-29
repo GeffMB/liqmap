@@ -197,9 +197,10 @@ const ITENS_FUNDO = [
     porque: "Abaixo de zero e com o histograma subindo: a força vendedora perdendo fôlego, costuma anteceder a virada.",
     aval: (x) => { const m = x.macd; if (!m || m.erro) return null; const st = m.ab0 && (m.cruzou || (m.h < 0 && m.sub2)) ? 2 : m.ab0 && m.sub1 ? 1 : 0;
       return {st, valor: "hist. " + (m.h >= 0 ? "+" : "") + f2(m.h, 2), detalhe: "linha MACD " + (m.ab0 ? "abaixo" : "acima") + " de zero" + (m.cruzou ? " · cruzou o sinal" : m.sub2 ? " · histograma subindo há 2+ dias" : m.sub1 ? " · histograma subiu hoje" : " · histograma caindo")}; }},
-  {id: "corr", nome: "Moedas saindo das corretoras", grupo: () => "gatilho", peso: () => 1, regra: "✅ saída da moeda em 7 dias · ⚠️ saída só nas últimas 24h · ? se alguma corretora grande ficou fora da leitura",
+  {id: "corr", nome: "Moedas saindo das corretoras", grupo: () => "gatilho", peso: () => 1, regra: "✅ saída da moeda em 7 dias · ⚠️ saída só nas últimas 24h · ? se alguma corretora grande ficou fora da leitura ou se o saldo de 7 dias está concentrado numa corretora só (custódia)",
     porque: "Gente tirando a moeda para guardar (acumulação): menos oferta à venda. Usa só a própria moeda (BTC ou ETH); stablecoins ficam à parte.",
     aval: (x) => { const c = x.corr; if (!c || c.erro) return null; if (c.fora && c.fora.length) return {st: -1, valor: usdM(c.s7) + " em 7 dias", detalhe: c.fora.join(", ") + " fora da leitura atual (dado incompleto: fora da conta até a próxima atualização)"};
+      if (c.conc) return {st: -1, valor: usdM(c.s7) + " em 7 dias", detalhe: Math.round(c.conc.share) + "% do saldo numa só corretora (" + c.conc.nome + "): provável custódia, fica fora da conta"};
       return {st: c.s7 < 0 ? 2 : c.s1 < 0 ? 1 : 0, valor: usdM(c.s7) + " em 7 dias", detalhe: c.n + " corretoras, só " + c.moeda + " · 24h: " + usdM(c.s1) + (c.semF && c.semF.length ? " · sem " + c.semF.join(", ") + " (leitura instável)" : "")}; }},
   // ---------- CONTEXTO (não entra na nota) ----------
   {id: "stable", nome: "Stablecoins crescendo", grupo: () => "contexto", peso: () => 0, regra: "✅ acima de +0,5% em 7 dias · ⚠️ acima de 0% (folga de 0,1 p.p.)",
@@ -299,7 +300,9 @@ async function fundo(s, deps = {}){
   { // corretora com leitura instável fica de fora da soma; se as de fora forem grandes (20%+ dos ativos), o item vira "?"
     const todas = !erro(flx) && flx.cex ? flx.cex.filter(c => c["d7_" + c0(M)] != null) : [], k = c0(M), inst = c => c.instavel && (c.instavel.d1 || c.instavel.d7);
     const cx = todas.filter(c => !inst(c)), foraC = todas.filter(inst), tot = todas.reduce((a, c) => a + (c.ativos || 0), 0), pf = tot ? foraC.reduce((a, c) => a + (c.ativos || 0), 0) / tot : 0;
-    inp.corr = cx.length ? {s7: cx.reduce((a, c) => a + c["d7_" + k], 0), s1: cx.reduce((a, c) => a + (c["d1_" + k] || 0), 0), n: cx.length, fora: pf >= 0.2 ? foraC.map(c => c.nome) : [], semF: foraC.map(c => c.nome), moeda: M.nome} : msg(flx); }
+    const cc7 = !erro(flx) && flx.cex ? concCorr(flx.cex, k, "d7") : null;
+    inp.corr = cx.length ? {s7: cx.reduce((a, c) => a + c["d7_" + k], 0), s1: cx.reduce((a, c) => a + (c["d1_" + k] || 0), 0), n: cx.length, fora: pf >= 0.2 ? foraC.map(c => c.nome) : [], semF: foraC.map(c => c.nome), moeda: M.nome,
+      conc: cc7 && cc7.concentrado ? {nome: cc7.top.nome, share: cc7.share} : null} : msg(flx); }
   { const h = erro(hash) ? null : hashRibbons(hash.s); inp.hash = h ? Object.assign(h, {fonte: hash.fonte}) : msg(hash); }
   { const sr = !erro(fdd) && fdd.sthSopr ? fdd.sthSopr : [];
     if (sr.length < 7) inp.sopr = msg(fdd);
@@ -457,6 +460,23 @@ function secaoAlav(D, A){
   if (h && h.n >= 30 && cal.base) L.push(`  Histórico (desde ${cal.desde}, dia a dia): com nível ${r.nivel} (${h.n} dias), o ${D.base} andou ${cal.mov}%+ para algum lado em 7 dias em ${Math.round(h.mov)}% das vezes (média ${Math.round(cal.base.mov)}%)`
     + (h.casc != null && cal.base.casc != null ? ` e teve cascata de liquidações (2× o normal) em ${Math.round(h.casc)}% (média ${Math.round(cal.base.casc)}%)` : ""));
   return {L, r, lado: ld};
+}
+// movimento das corretoras concentrado numa só (custódia / carteira interna) ou espalhado (investidores)?
+// cx: lista de corretoras (fluxos.json), moeda "btc" | "eth", j "d1" | "d7"
+function concCorr(cx, moeda, j){
+  const inst = c => c.instavel && (c.instavel[j] || c.instavel.d1);
+  const rows = (cx || []).filter(c => !inst(c) && c[`${j}_${moeda}_q`] != null).map(c => ({nome: c.nome, q: c[`${j}_${moeda}_q`], u: c[`${j}_${moeda}`] || 0, q7: c[`d7_${moeda}_q`], q1: c[`d1_${moeda}_q`]}));
+  if (rows.length < 3) return null;
+  rows.sort((a, b) => Math.abs(b.q) - Math.abs(a.q));
+  const net = rows.reduce((a, x) => a + x.q, 0), netU = rows.reduce((a, x) => a + x.u, 0), bruto = rows.reduce((a, x) => a + Math.abs(x.q), 0), top = rows[0];
+  const mesmo = rows.filter(x => Math.sign(x.q) === Math.sign(net) && x.q !== 0), somaMesmo = mesmo.reduce((a, x) => a + Math.abs(x.q), 0);
+  const relevante = Math.abs(netU) >= 30e6;
+  const concentrado = relevante && Math.sign(top.q) === Math.sign(net) && Math.abs(top.q) >= 0.7 * Math.abs(net) && Math.abs(top.q) >= 0.5 * bruto;
+  const espalhado = relevante && !concentrado && mesmo.length >= 3 && somaMesmo && Math.abs(mesmo[0].q) / somaMesmo <= 0.4;
+  // a maior corretora fez o caminho inverso nos dias anteriores (saiu e voltou / entrou e saiu)?
+  let voltou = null;
+  if (j === "d1" && concentrado && top.q7 != null && top.q1) { const antes = top.q7 - top.q1; if (Math.sign(antes) === -Math.sign(top.q1) && Math.abs(antes) >= 0.5 * Math.abs(top.q1)) voltou = {nome: top.nome, antes, q1: top.q1, q7: top.q7}; }
+  return {rows, net, netU, top, share: net ? top.q / net * 100 : null, concentrado, espalhado, voltou, relevante};
 }
 function secaoConferencia(sf, x){
   const L = ["10) CONFERÊNCIA COM SEGUNDA FONTE (outras corretoras; diminui a margem de erro)"];
@@ -720,6 +740,12 @@ function montar(D){
         const foraOutros = fora.filter(n => !foraAtual.includes(n));
         L.push(txt + `todas as moedas ${us(mo, true)} · stablecoins ${us(stb, true)}` + (foraOutros.length ? ` [sem ${foraOutros.join(", ")}: dado instável nesta janela]` : ""));
       }
+      { const mo = s === "ETHUSDT" ? "eth" : "btc", MO = mo.toUpperCase(), q = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toLocaleString("pt-BR", {maximumFractionDigits: 0});
+        for (const j of ["d1", "d7"]) { const k = concCorr(cx, mo, j); if (!k) continue; const per = j === "d1" ? "24h" : "7 dias";
+          L.push(`  Por corretora (${MO}, ${per}): ` + k.rows.slice(0, 6).map(x => `${x.nome} ${q(x.q)}`).join(" · ") + (k.rows.length > 6 ? ` · outras ${q(k.rows.slice(6).reduce((a, x) => a + x.q, 0))}` : ""));
+          if (k.concentrado) L.push(`  ⚠️ ${Math.round(k.share)}% do saldo de ${per} numa só corretora (${k.top.nome})${k.rows.slice(1).some(x => Math.sign(x.q) === -Math.sign(k.top.q) && Math.abs(x.q) > Math.abs(k.top.q) * 0.02) ? ", com as outras no sentido contrário" : ""} → provável custódia ou carteira interna da corretora, não investidores (não dá para ver se foi uma única transferência: a fonte mostra saldos, não transações)`);
+          else if (k.espalhado) L.push(`  Movimento espalhado (${k.rows.filter(x => Math.sign(x.q) === Math.sign(k.net)).length} corretoras no mesmo sentido, nenhuma com mais de 40%) → mais provável que sejam investidores ${k.net > 0 ? "depositando" : "sacando"}`);
+          if (k.voltou) L.push(`  ${k.voltou.nome}: ${q(k.voltou.q1)} ${MO} em 24h, mas ${q(k.voltou.antes)} nos 6 dias antes (7 dias: ${q(k.voltou.q7)}) → ${k.voltou.q1 > 0 ? "saiu e voltou" : "entrou e saiu"}: cara de reorganização de carteiras, não de compra ou venda`); } }
       if (foraAtual.length) L.push(`  ⚠️ ${foraAtual.join(", ")} ${foraAtual.length > 1 ? "ficaram" : "ficou"} fora da leitura atual (dado incompleto na fonte) — os números acima estão sem ${foraAtual.length > 1 ? "elas" : "ela"}. Puxe outro relatório mais tarde para ficar mais preciso.`);
       L.push("  Leitura: moeda ENTRANDO na corretora = mais oferta para venda; SAINDO = gente guardando. Stablecoin entrando = dinheiro para comprar.");
     }
