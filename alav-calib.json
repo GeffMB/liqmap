@@ -1,5 +1,5 @@
 {
- "gerado": "2026-12-29T23:41:13.318Z",
+ "gerado": "2026-12-30T06:33:19.732Z",
  "metodo": "dia a dia com RelCore.alavEm; 'mov' = % dos dias com movimento de 10% (BTC) / 14% (ETH)+ para algum lado em 7 dias; 'casc' = % com liquidações dos 7 dias seguintes ≥ 2× a mediana do ano; 'queda1' = % em que a queda de 8%/11% veio antes da alta",
  "moedas": {
   "BTC": {
@@ -13,24 +13,24 @@
    "base": {
     "n": 1466,
     "mov": 25.2,
-    "casc": 23.5,
+    "casc": 23.3,
     "queda1": 45.9
    },
    "niveis": {
     "limpa": {
-     "n": 448,
+     "n": 447,
      "mov": 22.1,
-     "casc": 24.1,
+     "casc": 23.9,
      "queda1": 48.7
     },
     "normal": {
      "n": 381,
      "mov": 24.7,
-     "casc": 20.2,
+     "casc": 19.9,
      "queda1": 35.9
     },
     "carregada": {
-     "n": 484,
+     "n": 485,
      "mov": 25.4,
      "casc": 20.9,
      "queda1": 50.5
@@ -38,27 +38,27 @@
     "perigosa": {
      "n": 153,
      "mov": 34.6,
-     "casc": 38.3,
+     "casc": 38.5,
      "queda1": 49.5
     }
    },
    "antigo": {
     "normal": {
-     "n": 625,
+     "n": 624,
      "mov": 22.1,
-     "casc": 22.3,
+     "casc": 22.1,
      "queda1": 43.3
     },
     "elevada": {
      "n": 468,
      "mov": 24.8,
-     "casc": 21.6,
+     "casc": 21.4,
      "queda1": 45.9
     },
     "lotada": {
-     "n": 373,
-     "mov": 30.8,
-     "casc": 27.9,
+     "n": 374,
+     "mov": 30.7,
+     "casc": 27.8,
      "queda1": 50
     }
    },
@@ -66,7 +66,7 @@
     "fundingAlto": {
      "n": 70,
      "mov": 34.3,
-     "casc": 66.7,
+     "casc": 67.6,
      "queda1": 28.8
     },
     "fundingNeg": {
@@ -96,9 +96,9 @@
    },
    "niveis": {
     "limpa": {
-     "n": 388,
+     "n": 387,
      "mov": 19.1,
-     "casc": 22.4,
+     "casc": 22.2,
      "queda1": 54.8
     },
     "normal": {
@@ -108,9 +108,9 @@
      "queda1": 44.1
     },
     "carregada": {
-     "n": 720,
-     "mov": 26,
-     "casc": 22.8,
+     "n": 721,
+     "mov": 25.9,
+     "casc": 22.9,
      "queda1": 50.7
     },
     "perigosa": {
@@ -122,13 +122,13 @@
    },
    "antigo": {
     "normal": {
-     "n": 546,
+     "n": 545,
      "mov": 15.2,
-     "casc": 19,
+     "casc": 19.1,
      "queda1": 46.2
     },
     "elevada": {
-     "n": 480,
+     "n": 481,
      "mov": 27.7,
      "casc": 23.1,
      "queda1": 50.2
