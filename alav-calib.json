@@ -1,5 +1,5 @@
 {
- "gerado": "2026-12-31T23:38:29.722Z",
+ "gerado": "2027-01-01T06:57:51.792Z",
  "metodo": "dia a dia com RelCore.alavEm; 'mov' = % dos dias com movimento de 10% (BTC) / 14% (ETH)+ para algum lado em 7 dias; 'casc' = % com liquidações dos 7 dias seguintes ≥ 2× a mediana do ano; 'queda1' = % em que a queda de 8%/11% veio antes da alta",
  "moedas": {
   "BTC": {
@@ -18,19 +18,19 @@
    },
    "niveis": {
     "limpa": {
-     "n": 445,
-     "mov": 22.2,
-     "casc": 23.5,
-     "queda1": 48.5
+     "n": 443,
+     "mov": 22.1,
+     "casc": 23.1,
+     "queda1": 48.7
     },
     "normal": {
-     "n": 382,
-     "mov": 24.6,
-     "casc": 20.4,
-     "queda1": 36.2
+     "n": 383,
+     "mov": 24.8,
+     "casc": 20.6,
+     "queda1": 36
     },
     "carregada": {
-     "n": 486,
+     "n": 487,
      "mov": 25.3,
      "casc": 20.8,
      "queda1": 50.2
@@ -38,21 +38,21 @@
     "perigosa": {
      "n": 153,
      "mov": 34.6,
-     "casc": 38.8,
+     "casc": 39,
      "queda1": 49.5
     }
    },
    "antigo": {
     "normal": {
-     "n": 623,
+     "n": 622,
      "mov": 22.2,
-     "casc": 22,
+     "casc": 21.9,
      "queda1": 43.3
     },
     "elevada": {
-     "n": 469,
+     "n": 470,
      "mov": 24.7,
-     "casc": 21.6,
+     "casc": 21.5,
      "queda1": 45.8
     },
     "lotada": {
@@ -91,20 +91,20 @@
    "base": {
     "n": 1466,
     "mov": 22,
-    "casc": 22.4,
+    "casc": 22.5,
     "queda1": 47.6
    },
    "niveis": {
     "limpa": {
      "n": 387,
      "mov": 19.1,
-     "casc": 22.2,
+     "casc": 22.5,
      "queda1": 54.8
     },
     "normal": {
      "n": 177,
      "mov": 15.3,
-     "casc": 5.6,
+     "casc": 6.2,
      "queda1": 44.1
     },
     "carregada": {
@@ -122,15 +122,15 @@
    },
    "antigo": {
     "normal": {
-     "n": 544,
+     "n": 543,
      "mov": 15.3,
-     "casc": 19.1,
+     "casc": 19.2,
      "queda1": 46.2
     },
     "elevada": {
-     "n": 481,
-     "mov": 27.7,
-     "casc": 23.1,
+     "n": 482,
+     "mov": 27.6,
+     "casc": 23.4,
      "queda1": 50.2
     },
     "lotada": {
