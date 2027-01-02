@@ -1,5 +1,5 @@
 {
- "gerado": "2027-01-01T23:40:56.412Z",
+ "gerado": "2027-01-02T06:22:07.287Z",
  "metodo": "dia a dia com RelCore.alavEm; 'mov' = % dos dias com movimento de 10% (BTC) / 14% (ETH)+ para algum lado em 7 dias; 'casc' = % com liquidações dos 7 dias seguintes ≥ 2× a mediana do ano; 'queda1' = % em que a queda de 8%/11% veio antes da alta",
  "moedas": {
   "BTC": {
@@ -18,21 +18,21 @@
    },
    "niveis": {
     "limpa": {
-     "n": 443,
-     "mov": 22.1,
-     "casc": 23.1,
-     "queda1": 48.7
+     "n": 441,
+     "mov": 22,
+     "casc": 23.2,
+     "queda1": 48.9
     },
     "normal": {
-     "n": 383,
-     "mov": 24.8,
-     "casc": 20.6,
-     "queda1": 36
+     "n": 384,
+     "mov": 25,
+     "casc": 20.9,
+     "queda1": 35.9
     },
     "carregada": {
-     "n": 487,
-     "mov": 25.3,
-     "casc": 20.8,
+     "n": 488,
+     "mov": 25.2,
+     "casc": 20.7,
      "queda1": 50.2
     },
     "perigosa": {
@@ -44,15 +44,15 @@
    },
    "antigo": {
     "normal": {
-     "n": 622,
+     "n": 621,
      "mov": 22.2,
      "casc": 21.9,
      "queda1": 43.3
     },
     "elevada": {
-     "n": 470,
-     "mov": 24.7,
-     "casc": 21.5,
+     "n": 471,
+     "mov": 24.6,
+     "casc": 21.7,
      "queda1": 45.8
     },
     "lotada": {
@@ -91,7 +91,7 @@
    "base": {
     "n": 1466,
     "mov": 22,
-    "casc": 22.5,
+    "casc": 22.4,
     "queda1": 47.6
    },
    "niveis": {
@@ -110,7 +110,7 @@
     "carregada": {
      "n": 721,
      "mov": 25.9,
-     "casc": 22.9,
+     "casc": 22.7,
      "queda1": 50.6
     },
     "perigosa": {
@@ -122,14 +122,14 @@
    },
    "antigo": {
     "normal": {
-     "n": 543,
+     "n": 542,
      "mov": 15.3,
-     "casc": 19.2,
+     "casc": 19,
      "queda1": 46.2
     },
     "elevada": {
-     "n": 482,
-     "mov": 27.6,
+     "n": 483,
+     "mov": 27.5,
      "casc": 23.4,
      "queda1": 50.2
     },
